@@ -1,0 +1,38 @@
+{
+  "ret": 0,
+  "errmsg": "ok",
+  "msg_count": 3,
+  "can_msg_continue": 1,
+  "next_offset": 20,
+  "general_msg_list": {
+    "list": [
+      {
+        "comm_msg_info": {"id": 1001, "type": 49, "datetime": 1792292005, "fakeid": "biz123"},
+        "app_msg_ext_info": {
+          "title": "主文章标题",
+          "digest": "主文章摘要",
+          "content_url": "http://mp.weixin.qq.com/s?__biz=MzE5ODQwNjUwNg%3D%3D&amp;mid=2247487904&amp;idx=1&amp;sn=abc123&amp;chksm=xyz&amp;scene=126#rd",
+          "cover": "http://mmbiz.qpic.cn/cover1.jpg",
+          "is_multi": 1,
+          "multi_app_msg_item_list": [
+            {"title": "次条一", "digest": "", "cover": "", "content_url": "http://mp.weixin.qq.com/s?__biz=MzE5ODQwNjUwNg%3D%3D&amp;mid=2247487904&amp;idx=2&amp;sn=def456#rd"},
+            {"title": "次条二", "digest": "次条摘要", "cover": "", "content_url": "https://mp.weixin.qq.com/s?__biz=MzE5ODQwNjUwNg%3D%3D&mid=2247487904&idx=3&sn=ghi789"}
+          ]
+        }
+      },
+      {
+        "comm_msg_info": {"id": 1002, "type": 49, "datetime": 1792292000},
+        "app_msg_ext_info": {
+          "title": "上一篇",
+          "digest": "",
+          "cover": "",
+          "content_url": "https://mp.weixin.qq.com/s?__biz=MzE5ODQwNjUwNg%3D%3D&mid=2247487835&idx=1&sn=short001"
+        }
+      },
+      {
+        "comm_msg_info": {"id": 1003, "type": 49, "datetime": 1792291000},
+        "mpri_msg_ext_info": {"title": "一条图片消息"}
+      }
+    ]
+  }
+}

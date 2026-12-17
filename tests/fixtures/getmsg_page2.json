@@ -1,0 +1,8 @@
+{
+  "ret": 0,
+  "errmsg": "ok",
+  "msg_count": 1,
+  "can_msg_continue": 0,
+  "next_offset": 21,
+  "general_msg_list": "{\"list\": [{\"comm_msg_info\": {\"id\": 1004, \"type\": 49, \"datetime\": 1792200000}, \"app_msg_ext_info\": {\"title\": \"最后一页的一篇\", \"digest\": \"\", \"cover\": \"\", \"content_url\": \"https://mp.weixin.qq.com/s?__biz=MzE5ODQwNjUwNg%3D%3D&mid=2247480000&idx=1&sn=last001\"}}]}"
+}

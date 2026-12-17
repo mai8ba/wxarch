@@ -1,0 +1,154 @@
+# wxarch — 微信公众号整号归档 CLI
+
+给一个公众号文章链接，把文章抓下来存成 **HTML + Markdown**（可选 PDF / Word）的本地归档工具。纯本地运行，数据都落在当前目录。
+
+## 先读：实测状态与已知限制
+
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 单篇 `fetch-url`（短链 `/s/xxxx`） | ✅ 实测可用 | 已用测试链接验证：标题/公众号/时间/10 张图/HTML/MD/PDF 全部正确 |
+| 整号 `capture` → `list` → `fetch` | ⚠️ 微信 4.2.1.11 上不工作 | 设计原理：本地代理抓电脑版微信内置浏览器的 `profile_ext?action=getmsg` 凭证。**新版公众号主页（2025 改版后的 SPA 页面）的 `mp.weixin.qq.com` 请求不走系统代理**——实测抓包日志里同机其它域名（`res.wx.qq.com` 等）都能抓到，`mp.weixin.qq.com` 一条都没有。微信 3.9.x 老版内置浏览器才是这套的设计场景 |
+| 长链接直接抓 | ⚠️ 会被拦 | `mp.weixin.qq.com/s?__biz=…&mid=…&idx=…&sn=…`（不带 `chksm`）现在 302 到 `/mp/wappoc_appmsgcaptcha` 验证页；带 `chksm` 的长链接或 `/s/<token>` 短链正常。被拦会标记为 blocked，单篇记 failed 继续，连续 3 篇才按整体风控停抓 |
+| 微信 4.2+ 拿不到列表的替代办法 | ✅ 实测可用（见 `tools/harvest_mem.py`） | 页面加载完文章列表后，文章对象（含带 `chksm` 的长链接）留在微信内置浏览器进程内存里。滑到「已无更多消息」后用 `tools/harvest_mem.py --biz <__biz>` 扫内存导出链接 → `wxarch import` → `wxarch fetch --md-only`。2026-12-17 实测「白鸽美育IP孵化」1485 篇全部拿到并归档 |
+| 系统代理被回写 | ⚠️ 需留意 | 本机开着 Clash Verge 等接管系统代理的软件时，它会每隔十几秒把系统代理改回自己的端口。`capture` 期间要么临时关掉 Clash 的“系统代理”开关，要么用 `wxarch proxy on --port 8899` 反复重设（退出用 `wxarch proxy off` 还原） |
+
+> 微信 4.x 要整号归档的现实路径：**内存提取法**（本项目内置）——微信里把目标公众号主页滑到「已无更多消息」后，`tools/harvest_mem.py` 从微信进程内存里提取全部带 `chksm` 的文章链接 → `wxarch import` → `wxarch fetch --md-only`。也已封装成 WorkBuddy Skill：见下方「作为 Skill 使用」。
+> 其它备选：自己的公众号后台（`searchbiz + appmsg?action=list_ex`）、第三方数据 API 拿到链接清单后 `import` + `fetch`。
+
+## 安装
+
+```bat
+cd wxarch
+uv venv .venv --python 3.13
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+```
+（uv 下载超时可换镜像：`UV_HTTP_TIMEOUT=240 uv pip install --python .venv\Scripts\python.exe -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt`；或 `pip install -r requirements.txt`）
+
+依赖：`httpx`、`lxml`、`markdownify`、`psutil`（`requirements.txt`，轻量核心）。`mitmproxy` 只有 `capture` 路线需要：`pip install -r requirements-capture.txt`（微信 4.2+ 用不到，见上方限制）。PDF 用本机 Edge/Chrome 无头打印（无需装包）；Word 需要系统里有 `pandoc`（可选）。
+
+## 快速开始
+
+```bat
+:: 0) 单篇：给链接直接归档（短链最稳）
+.venv\Scripts\python.exe -m wxarch fetch-url "https://mp.weixin.qq.com/s/CU4g8B_FURVTpwiK-1Db1w" --pdf
+
+:: 1) 整号（设计流程，见上方微信版本限制）
+.venv\Scripts\python.exe -m wxarch capture --once          :: 抓凭证：在电脑版微信里打开目标公众号主页
+.venv\Scripts\python.exe -m wxarch list --max-pages 5      :: 用凭证翻页拉文章列表（断点自动续翻）
+.venv\Scripts\python.exe -m wxarch fetch --limit 20 --pdf  :: 抓正文/图片并落盘
+.venv\Scripts\python.exe -m wxarch status                  :: 看各状态数量
+
+:: 2) 备选：从链接清单导入（纯文本一行一条 / JSON 列表 / 旧工具下载记录 JSON）
+.venv\Scripts\python.exe -m wxarch import links.txt
+.venv\Scripts\python.exe -m wxarch fetch --limit 10
+
+:: 3) 纯 Markdown / 不要图片（平铺 .md，不下载图片、不写 HTML/meta）
+.venv\Scripts\python.exe -m wxarch fetch --biz <__biz> --md-only --workers 6 --delay 0.5
+
+:: 4) 微信 4.2+ 拿列表：页面滑到底后从微信内存提取链接（需 64 位 Python + psutil）
+python tools\harvest_mem.py --biz <__biz> --out links.txt
+.venv\Scripts\python.exe -m wxarch import links.txt
+.venv\Scripts\python.exe -m wxarch fetch --biz <__biz> --md-only --workers 6 --delay 0.5
+
+:: 5) 只想看一个链接属于哪个号 / 拿 __biz（不下载不落盘）
+.venv\Scripts\python.exe -m wxarch probe "https://mp.weixin.qq.com/s/_jT7xTm5R-ZuLipjb31tuw"
+```
+也可以直接用项目根目录下的 `wxarch.cmd`（等价于 `python -m wxarch`）。
+
+## 作为 Skill 使用
+
+本仓库自带 WorkBuddy / Claude 技能封装，位于 **`skill/`** 目录，已安装到 `~/.workbuddy/skills/wechat-mp-batch-download/`：
+
+| 项 | 值 |
+|---|---|
+| Skill 名称 | `wechat-mp-batch-download`（公众号批量下载） |
+| 触发示例 | “把这个公众号的所有文章下载成纯 MD” / “把 `<文章链接>` 这个博主的全部文章抓下来” / “导出某公众号历史文章备份” |
+| 安装位置 | `~/.workbuddy/skills/wechat-mp-batch-download/`（`SKILL.md` + `scripts/`（wxarch 包 + harvest_mem.py）+ `references/`） |
+| 手动安装 | 把仓库 `skill/` 目录整个复制到 `~/.workbuddy/skills/wechat-mp-batch-download/` 即可 |
+
+技能内的工作流：`probe` 识别 `__biz` → 微信主页滑到「已无更多消息」→ `harvest_mem.py` 取全量链接 → `import` → `fetch --md-only --workers 6` → 校验交付（详见 `skill/SKILL.md`）。
+
+## 命令表
+
+| 命令 | 作用 | 常用参数 |
+|---|---|---|
+| `probe <url>` | 只解析文章链接：标题 / 公众号名 / `__biz` / 发布时间（不下载不落盘） | `--json` |
+| `fetch-url <url>` | 单篇归档，不需要凭证 | `--md-only` `--pdf` `--docx` `--no-raw` |
+| `capture` | 起本地代理（默认 127.0.0.1:8899，自动切系统代理并在退出时还原），从微信流量截获 getmsg 凭证和列表 | `--once` 抓到凭证自动退出；`--duration 秒`；`--no-proxy`；`--upstream http://127.0.0.1:7897` |
+| `cert` | 打印 mitmproxy 根证书路径 / `--install` 导入当前用户根证书库 | `--install` |
+| `proxy on\|off\|status` | 手动切/还原/查看 Windows 系统代理 | `--port` |
+| `creds set --url <URL>` / `creds list` | 从抓包工具里复制来的 getmsg 请求 URL 导入凭证 / 查看凭证（key 一般 20~30 分钟过期） | |
+| `list` | 用凭证调 `profile_ext?action=getmsg` 翻页，按账号记录 offset 可中断续翻 | `--biz` `--max-pages 5` `--delay 4` `--restart` |
+| `import <file>` | 导入链接清单（纯文本、JSON 列表、`{"articles": {url: {...}}}` 旧记录格式） | |
+| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--workers N` `--no-raw` `--retry-failed` |
+| `status` | 看每个公众号的文章总数与各状态、列表进度、目录 | `--biz` |
+
+退出码：0 正常；1 错误；2 触发风控/连续失败被暂停（进度已保存，稍后重跑即可）。
+
+## 产物结构
+
+```
+archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
+  index.html    清洗后的完整页面：脚本已删、事件属性/ javascript: 链接已清、图片指向 images/
+  index.md      标题 + 公众号/作者/发布时间/原文链接 + 正文 Markdown（图片用相对路径）
+  raw.html      原始页面（默认保存，--no-raw 关闭；微信文章页 95% 是 script，动辄 4MB）
+  meta.json     biz/gh_id/account/title/author/publish_ts/url/mid/idx/sn/images/pdf/docx/warnings
+  images/001.jpg…  正文图片（data: URI 内嵌图也会展开成文件；下载失败自动回退为原外链）
+  index.pdf     可选（--pdf）；index.docx 可选（--docx，需 pandoc）
+```
+
+**纯 Markdown 模式（`--md-only`，不要图片）**：每篇只写一个文件，平铺在公众号目录下：
+`archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.md`（不建子目录、不下载图片、不写 HTML/meta；Markdown 里的图片语法已剔除，文首保留 公众号/作者/发布时间/原文链接）。
+
+## 数据与状态
+
+- SQLite：`data/wxarch.db`；表 `creds` / `accounts` / `articles`，文章主键 `(biz, mid, idx)`（`sn` 会变，不用 URL 做键）
+- `accounts.list_offset / list_done`：翻页进度，`list` 中断后重跑自动续翻；`--restart` 从最新重扫检查新文章
+- 文章状态：`new` 待抓 / `done` 已归档 / `deleted` 已删除或违规 / `skipped` 非图文（视频/分享页） / `failed` 单篇失败；验证页拦截单篇重试一次仍失败记 `failed` 继续，连续 3 篇才按整体风控停抓（保留 `new`）
+- 文件名非法字符自动替换，标题截断 50 字（Windows 路径安全）
+
+## 限速与风控
+
+- 抓取默认每篇 2.5s + 随机抖动，每 50 篇长停 60s；列表每页间隔 4s + 抖动
+- 命中 `ret=200013`（freq control）或验证页时自动停止并保存进度；等 30 分钟以上/换网络再重跑
+- 只建议归档自己有权留存的内容，不要高频并发，不要用主力号；版权归原作者
+
+## 测试
+
+```bat
+.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+:: 或逐个跑：python tests\test_urls.py 等
+```
+当前 45 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+
+## 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `WXARCH_HOME` | 数据根目录（默认当前工作目录） |
+| `WXARCH_DEBUG=1` | `capture` 时打印所有 `qq.com/weixin.com` 请求的域名+路径+参数名（排障用，不打印参数值） |
+| `WXARCH_BROWSER` | 指定生成 PDF 的浏览器可执行文件路径（默认找本机 Edge/Chrome） |
+
+## 项目结构
+
+```
+wxarch/
+  wxarch/
+    cli.py        命令行入口与参数
+    config.py     路径与 UA
+    db.py         SQLite：凭证/账号/文章
+    urls.py       文章链接解析（长短链、&amp;、#rd）、文件名清理
+    lister.py     getmsg 翻页解析与续翻
+    extract.py    文章页解析：元数据/正文/图片/视频链接、脚本清理、风控页识别
+    convert.py    Markdown / PDF（Edge/Chrome 无头）/ DOCX（pandoc）
+    pipeline.py   单篇归档落盘、图片下载、批量 fetch 调度
+    importer.py   链接清单导入
+    capture.py    mitmproxy addon：截 getmsg 凭证与列表
+    proxy.py      Windows 系统代理开关（含备份/还原）
+  tests/          回归测试与 fixtures（见 tests/README.md）
+  tools/
+    harvest_mem.py  从微信进程内存提取文章链接（微信 4.2+ 抓包失效时的替代）
+  skill/          WorkBuddy Skill 封装（SKILL.md + references/ + scripts/，与包同源同步）
+  requirements.txt / requirements-capture.txt   核心依赖 / 仅 capture 需要的 mitmproxy
+  data/ archive/  运行期数据（已 gitignore）
+```
