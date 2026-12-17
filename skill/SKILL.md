@@ -119,7 +119,7 @@ python -m wxarch status
 ls "archive/<号名>_<biz后缀>"/*.md | wc -l    # 纯 MD 模式下文件数应 == done 数
 ```
 
-- `done` 数 == 磁盘 md 文件数；`failed` 应为 0（不是 0 就 `--retry-failed` 再跑一次）；`skipped` 数量写进汇报并说明原因。
+- `done` 数 == 磁盘 md 文件数；`failed` 应为 0（不是 0 就 `--retry-failed` 再跑一次）；`skipped` 数量写进汇报并说明原因（视频/分享页没有图文正文，其 error 字段带 og:title 标题，可列出具体篇名）。
 - 打 zip 交付（没有 `zip` 命令就用 python zipfile / PowerShell Compress-Archive）；抽检 1~2 篇：文首有 `# 标题`、`- 公众号：`、`- 发布时间：`、`- 原文链接：`，正文里没有 `![`。
 - 最终汇报：公众号名、文章总数（done / skipped）、时间跨度（最早/最晚文件名）、产物目录与 zip 路径。
 
