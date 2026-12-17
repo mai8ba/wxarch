@@ -23,11 +23,14 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import platform
 import re
 import sys
 import time
 import urllib.parse
 from ctypes import wintypes
+
+IS_WINDOWS = platform.system() == "Windows"
 
 try:
     import psutil
@@ -35,15 +38,18 @@ except ImportError:  # pragma: no cover
     print("需要 psutil：pip install psutil", file=sys.stderr)
     raise SystemExit(1)
 
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-k32.OpenProcess.restype = wintypes.HANDLE
-k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-k32.VirtualQueryEx.restype = ctypes.c_size_t
-k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-k32.ReadProcessMemory.restype = wintypes.BOOL
-k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
-                                  ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
-k32.CloseHandle.argtypes = [wintypes.HANDLE]
+# Windows 专属 API 延迟到确认平台后再初始化，保证本脚本在 macOS 上可安全 import / --help
+k32 = None
+if IS_WINDOWS:
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.VirtualQueryEx.restype = ctypes.c_size_t
+    k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    k32.ReadProcessMemory.restype = wintypes.BOOL
+    k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 PAT_URL = re.compile(rb"https?://mp\.weixin\.qq\.com/s\?[A-Za-z0-9_=&;%\.\-]{30,400}")
 RE_MID = re.compile(r"^\d{8,12}$")
@@ -104,6 +110,8 @@ def scan_pid(pid: int, out: set[bytes]) -> int:
 
 
 def collect_urls() -> set[bytes]:
+    if not IS_WINDOWS:
+        raise RuntimeError("harvest_mem.py 依赖 Windows 进程内存读取；macOS 请走 capture/list 或外部链接清单 import")
     found: set[bytes] = set()
     pids = []
     for p in psutil.process_iter(["pid", "name"]):
@@ -151,7 +159,11 @@ def main(argv=None) -> int:
     ap.add_argument("--biz", default=None, help="只保留该公众号的 __biz（不填则保留全部）")
     ap.add_argument("--out", default="links.txt", help="输出文件（每行一条链接），默认 links.txt")
     args = ap.parse_args(argv)
-
+    if not IS_WINDOWS:
+        print("harvest_mem.py 只支持 Windows（读取微信进程内存）。\n"
+              "macOS 请改用：① wxarch capture + list（需手动设系统代理并信任根证书），或 ② 从别的来源拿到链接清单后 wxarch import。",
+              file=sys.stderr)
+        return 2
     t0 = time.time()
     raw = collect_urls()
     rows = build_links(raw, args.biz)

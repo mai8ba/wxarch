@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import platform
 import sys
 import time
 from pathlib import Path
@@ -18,17 +19,47 @@ def _cmd_capture(args) -> int:
                        duration=args.duration, upstream=args.upstream)
 
 
+def _macos_cert_command(cert: Path, der: Path, keychain: Path) -> list[str]:
+    """macOS 导入根证书的命令（PEM 需先转 DER，由调用方完成）。"""
+    return ["security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", str(keychain), str(der)]
+
+
 def _cmd_cert(args) -> int:
     cert = Path.home() / ".mitmproxy" / "mitmproxy-ca-cert.cer"
     print(f"mitmproxy 根证书：{cert}")
     if not cert.exists():
         print("证书还不存在：先运行一次 `wxarch capture`（会自动生成），再回来安装。")
         return 1
-    print("微信内置浏览器信任系统根证书。若抓包时页面打不开/证书报错，请安装它：")
-    print(f"  1) 双击证书 → 安装到「当前用户 → 受信任的根证书颁发机构」")
-    print(f"  2) 或运行本命令加 --install 自动导入当前用户根证书库（会弹 Windows 安全确认）")
+    system = platform.system()
+    if system == "Darwin":
+        print("macOS：抓包需在「系统设置 → 网络 → 代理」里手动把 HTTP/HTTPS 代理设为 127.0.0.1:8899，")
+        print("      并在「钥匙串访问」中信任 mitmproxy 根证书；本命令可帮你导入到登录钥匙串。")
+    else:
+        print("微信内置浏览器信任系统根证书。若抓包时页面打不开/证书报错，请安装它：")
+        print("  1) 双击证书 → 安装到「当前用户 → 受信任的根证书颁发机构」")
+        print("  2) 或运行本命令加 --install 自动导入当前用户根证书库（会弹 Windows 安全确认）")
     if args.install:
         import subprocess
+        if system == "Darwin":
+            import ssl
+            der = cert.with_suffix(".der")
+            try:
+                der.write_bytes(ssl.PEM_cert_to_DER_cert(cert.read_text(encoding="utf-8")))
+            except (OSError, ValueError) as exc:
+                print(f"证书转 DER 失败：{exc}")
+                return 1
+            keychain = Path.home() / "Library/Keychains/login.keychain-db"
+            cmd = _macos_cert_command(cert, der, keychain)
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode:
+                print(f"导入失败（returncode={r.returncode}）：{(r.stderr or '').strip()[:300]}")
+                print(f"可手动执行：security add-trusted-cert -d -r trustRoot -k {keychain} {der}")
+            else:
+                print("已导入登录钥匙串并设为受信任根证书；重启微信后再试抓包。")
+            return 0 if r.returncode == 0 else 1
+        if system != "Windows":
+            print(f"当前系统（{system}）没有自动导入实现，请按系统文档手动安装根证书：{cert}")
+            return 1
         r = subprocess.run(["certutil", "-user", "-addstore", "Root", str(cert)])
         print("certutil 返回码：", r.returncode)
         return 0 if r.returncode == 0 else 1

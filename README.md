@@ -68,6 +68,19 @@ python tools\harvest_mem.py --biz <__biz> --out links.txt
 
 技能内的工作流：`probe` 识别 `__biz` → 微信主页滑到「已无更多消息」→ `harvest_mem.py` 取全量链接 → `import` → `fetch --md-only --workers 6` → 校验交付（详见 `skill/SKILL.md`）。
 
+## 平台支持（Windows / macOS）
+
+| 能力 | Windows | macOS |
+|---|---|---|
+| `probe` / `fetch-url` / `import` / `fetch`（`--md-only` / `--pdf-only` / `--docx-only`） | ✅ 实测 | ✅ 代码通用：PDF 会在 `/Applications` 下找 Chrome/Edge/Chromium，Word 用 `pypandoc-binary`；macOS 真机未实测 |
+| 整号链接：`harvest_mem.py`（微信进程内存） | ✅ 实测 | ❌ 不适用：依赖 Windows 进程内存 API；在 macOS 运行会给出提示并返回退出码 2 |
+| 整号链接：`capture` + `list`（getmsg 凭证） | ⚠️ 微信 4.2+ 新版主页不走系统代理，实测无效 | ⚠️ 可试：需手动设系统代理 + 信任根证书；微信 Mac 是否放行未实测 |
+| 系统代理自动切换 | ✅ `wxarch proxy on/off` | ⚠️ 手动：系统设置 → 网络 → 代理 → HTTP/HTTPS = `127.0.0.1:8899` |
+| 根证书安装 | `wxarch cert --install`（certutil） | `wxarch cert --install`（PEM→DER + `security add-trusted-cert` 到登录钥匙串） |
+| 启动脚本 | `wxarch.cmd` | `./wxarch.sh`（或 `python3 -m wxarch`） |
+
+macOS 安装：`uv venv .venv --python 3.13 && uv pip install --python .venv/bin/python -r requirements.txt`，Word 再装 `requirements-word.txt`。整号导出优先准备链接清单（txt/JSON）后 `import`；想试抓包路线：运行 `wxarch cert --install` → 手动设置系统代理 → `wxarch capture --no-proxy` → 在微信 Mac 里打开目标公众号主页 → 若抓到凭证则 `creds list` / `list` → `fetch`。
+
 ## 命令表
 
 | 命令 | 作用 | 常用参数 |
@@ -125,7 +138,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 50 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+当前 54 个用例全部通过（含 macOS 兼容性用例；默认不联网，CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
 
 ## 环境变量
 

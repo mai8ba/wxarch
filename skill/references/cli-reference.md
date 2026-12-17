@@ -2,6 +2,8 @@
 
 运行前提：`PYTHONPATH=<SKILL>/scripts`，在用户项目目录执行（`WXARCH_HOME` 可改数据根目录，默认当前目录）。数据：`data/wxarch.db`（SQLite）；产物：`archive/`。
 
+**平台要点**：Windows 用 `wxarch.cmd`；macOS 用 `wxarch.sh` / `python3 -m wxarch`。`harvest_mem.py` 仅 Windows（macOS 返回码 2 并提示替代路线）。macOS 上 PDF 自动查找 `/Applications/{Google Chrome,Microsoft Edge,Chromium}.app`，Word 依赖 `pip install pypandoc-binary`（找不到 pandoc 时自动用其内置可执行文件；`WXARCH_PANDOC` 可指定）。macOS 系统代理需手动设置，`wxarch cert --install` 会把 PEM 转 DER 后用 `security add-trusted-cert` 导入登录钥匙串。
+
 ## 命令表
 
 | 命令 | 作用 | 关键参数 |
@@ -64,5 +66,5 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 ## 自检（改代码后）
 
 ```bash
-python -m unittest discover -s tests -p "test_*.py"     # 50 个用例，默认不联网
+python -m unittest discover -s tests -p "test_*.py"     # 54 个用例（含 macOS 兼容性），默认不联网
 ```

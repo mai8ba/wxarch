@@ -15,6 +15,8 @@ description: 批量下载微信公众号全部历史文章并归档为 Markdown/
 - 适用：Windows 电脑版微信 4.x 环境下，归档 **任意公开公众号** 的全部历史文章（实测 2014–2026 共 1485 篇的号可全量拿下）。
 - 不适用：需要登录才能看的内容；视频号视频/直播下载（视频/分享类文章会被记为 skipped）；批量转载/二次分发（版权归原作者，只建议归档自己有权留存的内容）。
 
+**平台差异**：Windows 支持全部流程（含内存取链接，实测）。macOS 上 `probe` / `fetch-url` / `import` / `fetch --md-only|--pdf-only|--docx-only` 均可用（PDF 自动找 `/Applications` 下的 Chrome/Edge/Chromium；Word 用 `pypandoc-binary`），但 **`harvest_mem.py` 只支持 Windows**（在 macOS 会提示并退出码 2）。macOS 整号链接获取：① 优先让用户提供链接清单（txt/JSON）后 `import`；② 试抓包：`wxarch cert --install` → 在「系统设置 → 网络 → 代理」手动设 HTTP/HTTPS = `127.0.0.1:8899` → `wxarch capture --no-proxy` → 微信 Mac 里打开目标号主页 → 抓到 getmsg 则 `list` → `fetch`，抓不到就回到 ①（微信 Mac 是否放行未实测）。启动脚本：Windows 用 `wxarch.cmd`，macOS 用 `./wxarch.sh` 或 `python3 -m wxarch`。
+
 **路径约定**：加载本技能时给出的 Base directory 记为 `<SKILL>`；下文命令都在**用户当前项目目录**执行（`data/`、`archive/` 会建在当前目录）。需要设置的只有一句：`export PYTHONPATH="<SKILL>/scripts"`。
 
 ---
@@ -55,7 +57,9 @@ python -m wxarch probe "<任一篇文章链接>"
 - 用户只给了**公众号名**没有链接：请用户在电脑版微信里搜到该公众号 → 点进主页 → 随便点开一篇文章 → 复制链接发来。
 - 只抓这一篇：`python -m wxarch fetch-url "<链接>" --md-only` 即完成，跳过下面步骤。
 
-### Step 2：拿全量文章链接（核心：微信进程内存提取法）
+### Step 2：拿全量文章链接（核心：Windows 内存提取法）
+
+> macOS 用户跳过本步的内存提取（脚本会提示仅 Windows）：直接用 Step 3 的链接清单 `import`，或按上方「平台差异」试 `capture` 抓包路线。以下命令均为 Windows 场景。
 
 为什么不用抓包：新版公众号主页（微信 4.2+）的列表请求**不走系统代理**，`capture` 抓不到凭证（详见 `references/wechat4-notes.md`）。改用已实测可行的内存法：
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -76,6 +77,16 @@ def _find_browser() -> str | None:
         rf"{pf}\Google\Chrome\Application\chrome.exe",
         rf"{pf86}\Google\Chrome\Application\chrome.exe",
     ]
+    if platform.system() == "Darwin":
+        home = Path.home()
+        cands += [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            str(home / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            str(home / "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            str(home / "Applications/Chromium.app/Contents/MacOS/Chromium"),
+        ]
     for c in cands:
         if c and Path(c).exists():
             return c
