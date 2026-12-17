@@ -11,6 +11,7 @@
 | `probe <url>` | 只解析文章链接：标题 / 公众号 / `__biz` / 发布时间 | `--json` |
 | `fetch-url <url>` | 单篇归档（不需凭证） | `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` |
 | `harvest_mem.py --biz <biz> --out links.txt` | **从微信进程内存提取全量文章链接**（脚本在 scripts/，不在 wxarch 包内） | 见 SKILL.md Step 2 |
+| `harvest_stats_ui.py --biz <biz> --out stats_ui.json [--fill-db]` | **PageDown 翻微信主页 + UIA 采「阅读/赞」并按标题回填 DB**（仅 Windows，需 uiautomation/pyautogui） | 见 SKILL.md Step 2 / Step 4 |
 | `import <file>` | 导入链接清单（txt / JSON 列表 / 旧工具下载记录） | |
 | `fetch` | 抓 `status=new` 的文章 | `--biz` `--limit N` `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
 | `status` | 看每个号的文章总数 / 各状态 / 目录 | `--biz` |
