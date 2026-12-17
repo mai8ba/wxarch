@@ -24,7 +24,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 ```
 （uv 下载超时可换镜像：`UV_HTTP_TIMEOUT=240 uv pip install --python .venv\Scripts\python.exe -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt`；或 `pip install -r requirements.txt`）
 
-依赖：`httpx`、`lxml`、`markdownify`、`psutil`（`requirements.txt`，轻量核心）。`mitmproxy` 只有 `capture` 路线需要：`pip install -r requirements-capture.txt`（微信 4.2+ 用不到，见上方限制）。PDF 用本机 Edge/Chrome 无头打印（无需装包）；Word 需要系统里有 `pandoc`（可选）。
+依赖：`httpx`、`lxml`、`markdownify`、`psutil`（`requirements.txt`，轻量核心）。`mitmproxy` 只有 `capture` 路线需要：`pip install -r requirements-capture.txt`（微信 4.2+ 用不到，见上方限制）。Word（`--docx-only` / `--docx`）需要 pandoc：`pip install -r requirements-word.txt`（`pypandoc-binary` 自带 pandoc 可执行文件，无需另装）。PDF 用本机 Edge/Chrome 无头打印（无需装包）。
 
 ## 快速开始
 
@@ -73,14 +73,14 @@ python tools\harvest_mem.py --biz <__biz> --out links.txt
 | 命令 | 作用 | 常用参数 |
 |---|---|---|
 | `probe <url>` | 只解析文章链接：标题 / 公众号名 / `__biz` / 发布时间（不下载不落盘） | `--json` |
-| `fetch-url <url>` | 单篇归档，不需要凭证 | `--md-only` `--pdf-only` `--pdf` `--docx` `--no-raw` |
+| `fetch-url <url>` | 单篇归档，不需要凭证 | `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` |
 | `capture` | 起本地代理（默认 127.0.0.1:8899，自动切系统代理并在退出时还原），从微信流量截获 getmsg 凭证和列表 | `--once` 抓到凭证自动退出；`--duration 秒`；`--no-proxy`；`--upstream http://127.0.0.1:7897` |
 | `cert` | 打印 mitmproxy 根证书路径 / `--install` 导入当前用户根证书库 | `--install` |
 | `proxy on\|off\|status` | 手动切/还原/查看 Windows 系统代理 | `--port` |
 | `creds set --url <URL>` / `creds list` | 从抓包工具里复制来的 getmsg 请求 URL 导入凭证 / 查看凭证（key 一般 20~30 分钟过期） | |
 | `list` | 用凭证调 `profile_ext?action=getmsg` 翻页，按账号记录 offset 可中断续翻 | `--biz` `--max-pages 5` `--delay 4` `--restart` |
 | `import <file>` | 导入链接清单（纯文本、JSON 列表、`{"articles": {url: {...}}}` 旧记录格式） | |
-| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--pdf-only` `--workers N` `--no-raw` `--retry-failed` |
+| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--pdf-only` `--docx-only` `--workers N` `--no-raw` `--retry-failed` |
 | `status` | 看每个公众号的文章总数与各状态、列表进度、目录 | `--biz` |
 
 退出码：0 正常；1 错误；2 触发风控/连续失败被暂停（进度已保存，稍后重跑即可）。
@@ -103,6 +103,9 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 **纯 PDF 模式（`--pdf-only`）**：每篇只写一个 PDF，平铺在公众号目录下：
 `archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.pdf`（本地图片内嵌进 PDF；渲染用的 HTML+图片放在系统临时目录，打完即删；次条加 `_idx`）。用本机 Edge/Chrome 无头打印，每个 PDF 用独立临时 `--user-data-dir`，可配合 `--workers 3~4` 并发（实测 4 并发约 3~4 篇/分钟）。
 
+**纯 Word 模式（`--docx-only`）**：每篇只写一个 `.docx`，平铺在公众号目录下：
+`archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.docx`（图片内嵌进 docx；渲染用的 HTML+图片在系统临时目录，转完即删；次条加 `_idx`）。用 pandoc（`pip install pypandoc-binary` 自带）转换，速度很快（实测 6 并发 182 篇约 1~2 分钟），可与同名 `.pdf` 并存在同一目录。
+
 ## 数据与状态
 
 - SQLite：`data/wxarch.db`；表 `creds` / `accounts` / `articles`，文章主键 `(biz, mid, idx)`（`sn` 会变，不用 URL 做键）
@@ -122,7 +125,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 48 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+当前 49 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
 
 ## 环境变量
 
@@ -152,6 +155,6 @@ wxarch/
   tools/
     harvest_mem.py  从微信进程内存提取文章链接（微信 4.2+ 抓包失效时的替代）
   skill/          WorkBuddy Skill 封装（SKILL.md + references/ + scripts/，与包同源同步）
-  requirements.txt / requirements-capture.txt   核心依赖 / 仅 capture 需要的 mitmproxy
+  requirements.txt / requirements-capture.txt / requirements-word.txt   核心依赖 / 仅 capture 需要的 mitmproxy / 仅 Word 需要的 pypandoc-binary
   data/ archive/  运行期数据（已 gitignore）
 ```

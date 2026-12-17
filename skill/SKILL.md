@@ -10,7 +10,7 @@ description: 批量下载微信公众号全部历史文章并归档为 Markdown/
 
 ## 核心定位
 
-给一个公众号文章链接（或公众号名），把这个号的全部历史文章抓下来：识别账号 → 拿全量链接 → 断点抓取 → 导出 纯 Markdown（默认推荐）/ 纯 PDF（每篇一个平铺 .pdf）/ 带图片的离线 HTML（可选 PDF/Word），并校验交付。
+给一个公众号文章链接（或公众号名），把这个号的全部历史文章抓下来：识别账号 → 拿全量链接 → 断点抓取 → 导出 纯 Markdown（默认推荐）/ 纯 PDF / 纯 Word（每篇一个平铺文件）/ 带图片的离线 HTML（可选 PDF/Word），并校验交付。
 
 - 适用：Windows 电脑版微信 4.x 环境下，归档 **任意公开公众号** 的全部历史文章（实测 2014–2026 共 1485 篇的号可全量拿下）。
 - 不适用：需要登录才能看的内容；视频号视频/直播下载（视频/分享类文章会被记为 skipped）；批量转载/二次分发（版权归原作者，只建议归档自己有权留存的内容）。
@@ -100,7 +100,15 @@ python -m wxarch fetch --biz "<biz>" --pdf-only --workers 4 --delay 0.3 --pause-
 ```
 
   走本机 Edge/Chrome 无头打印，每个 PDF 启动一次浏览器，实测约 15 秒/篇，4 并发 ≈ 3~4 篇/分钟（183 篇约 10 分钟；1000+ 篇要 4~5 小时、占 10GB+ 磁盘——先跟用户确认）。先确认 `archive/<号名>_<biz后缀>/` 所在磁盘余量（约 10MB/篇）。
-- **想要的不是纯 MD / 纯 PDF**（要 HTML+本地图片 / PDF 与 MD 同时保留 / Word）：去掉 `--md-only` / `--pdf-only`；可加 `--pdf`（另存 index.pdf）、`--docx`（需 pandoc）、`--no-raw`（不存 4MB 原始 HTML）。
+- **纯 Word（每篇一个平铺 .docx，图片内嵌，适合用户说「导出 Word / word 格式」）**：
+
+```bash
+pip install -r "$SKILL/requirements-word.txt"     # pypandoc-binary，自带 pandoc 可执行文件（只需装一次）
+python -m wxarch fetch --biz "<biz>" --docx-only --workers 6 --delay 0.4 --pause-every 0
+```
+
+  用 pandoc 转换（PATH 里没有 pandoc 时自动用 pypandoc 自带的），速度快：实测 6 并发受网络带宽限制约 2~3 篇/分钟（182 篇约 10 分钟），每篇 .docx 约 3~7MB；可与同名 `.pdf` 并存在同一目录（重置状态后重抓即可，见 Gotcha 10）。
+- **想要的不是纯 MD / 纯 PDF / 纯 Word**（要 HTML+本地图片 / 多格式同时保留）：去掉 `--md-only` / `--pdf-only` / `--docx-only`；可加 `--pdf`（另存 index.pdf）、`--docx`（另存 index.docx）、`--no-raw`（不存 4MB 原始 HTML）。
 - 中途被停/中断：**重跑同一条命令**自动续抓；`--retry-failed` 重试 failed；`skipped` 是视频/分享类没有图文正文的，不用管。
 
 ### Step 5：校验与交付
@@ -121,7 +129,7 @@ ls "archive/<号名>_<biz后缀>"/*.md | wc -l    # 纯 MD 模式下文件数应
 纯 MD 模式：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>.md` 平铺（无子目录 / 无图片 / 无 HTML），同一推送的次条自动加 `_idx` 后缀防重名：
 
 ```
-archive/白鸽美育IP孵化_MDYxMQ/
+archive/xxxx_MDYxMQ/
   2014-04-14_1237_小荷才露尖尖角----白鸽美术微信第一季.md
   …
   2026-12-17_1330_内容90分、资源4000人，为什么高客单还没跑通？.md
@@ -132,8 +140,8 @@ archive/白鸽美育IP孵化_MDYxMQ/
 ```markdown
 # 内容90分、资源4000人，为什么高客单还没跑通？
 
-- 公众号：白鸽美育IP孵化
-- 作者：白鸽老师美育规划
+- 公众号：xxxxxx
+- 作者：xxxxxx
 - 发布时间：2026-12-17 13:30
 - 原文链接：https://mp.weixin.qq.com/s?__biz=MjM5NTAzMDYxMQ==&mid=2653583386&idx=1&sn=…
 
@@ -145,6 +153,8 @@ archive/白鸽美育IP孵化_MDYxMQ/
 
 纯 PDF 模式（`--pdf-only`）：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>.pdf` 平铺，每篇一个 PDF（文内图片已内嵌）；渲染用的 HTML+图片在系统临时目录生成、打完即删；次条同样加 `_idx`。
 
+纯 Word 模式（`--docx-only`）：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>.docx` 平铺，每篇一个 Word（图片内嵌；标题为 Heading 样式）；临时 HTML+图片转完即删；次条同样加 `_idx`。
+
 非纯 MD 模式：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>/` 内含 `index.html`（脚本已清、图片指向 `images/`）、`index.md`、`raw.html`、`meta.json`、`images/001.jpg…`、可选 `index.pdf` / `index.docx`。完整命令与参数见 `references/cli-reference.md`。
 
 ---
@@ -152,7 +162,7 @@ archive/白鸽美育IP孵化_MDYxMQ/
 ## Gotchas
 
 1. **别再默认走 `wxarch capture` 抓包路线**：微信 4.2.1.11 新版公众号主页是 SPA，`mp.weixin.qq.com` 请求不走系统代理（调试日志里同机 `res.wx.qq.com` 等都能抓到，唯独它 0 条）——`capture`/`list`/`creds` 只在微信 3.9.x 老版内置浏览器才可能有效。当前版本用 Step 2 的内存提取法。
-2. **「正在加载…」≠ 到底，必须滑到「已无更多消息」**：列表是虚拟列表、分页加载，没到底时内存里只有一部分文章（实测中途 1045 篇，到底后 1485 篇）。没到底就先别扫，扫了会少文章。
+2. **「正在加载…」≠ 到底，必须滑到「已无更多消息」**：列表是虚拟列表、分页加载。没到底就先别扫，扫了会少文章。
 3. **长链接必须带 `chksm`**：`/s?__biz=…&mid=…&idx=…&sn=…` 不带 `chksm` 现在会被 302 到 `/mp/wappoc_appmsgcaptcha` 验证页（工具判 blocked）；带 `chksm` 的长链或 `/s/<token>` 短链都能正常抓。`harvest_mem.py` 只输出带 chksm 的链接，别自己把参数截掉。
 4. **内存提取要在页面还开着时立刻做**：页面关闭 / 切换 / 微信退出后内存回收就扫不到了；同一台机同时开着别的公众号主页时，务必带 `--biz` 过滤。
 5. **别把并发开太猛**：`--workers 6 --delay 0.5` 已实测稳定（~2 篇/秒，1400 篇无损）；若连续 3 篇被验证页拦，工具会自动停并保留 `new`，等 30 分钟或降到 `--workers 3 --delay 1.5` 再跑。单篇验证页是坏链接：工具重试一次后记 `failed` 继续，最后 `--retry-failed` 处理。
@@ -160,3 +170,4 @@ archive/白鸽美育IP孵化_MDYxMQ/
 7. **代理软件会打架**：Clash Verge 等会每 ~16 秒把系统代理写回 7897（若还要试 `capture`，先退出 Clash 的“系统代理”，或循环 `wxarch proxy on --port 8899`，结束 `wxarch proxy off` 还原）。当前主流程不碰系统代理，正常不受影响。
 8. **合规与隐私**：只归档自己有权留存的内容；`data/wxarch.db`、`archive/`、`links.txt`（含带 chksm 的链接）不要提交到公开仓库（仓库 `.gitignore` 已排除前两者，`links.txt` 要自己注意）。
 9. **`--pdf-only` / `--pdf` 慢且吃磁盘**：每个 PDF 都要起一次本机 Edge/Chrome 无头实例（约 15 秒/篇，10MB 左右/篇）；找不到 Edge/Chrome 会直接失败。并发用 `--workers 3~4` 即可，别再高；1000+ 篇的号先确认磁盘与耗时（4~5 小时 / 10GB+），必要时先抓纯 MD。`--md-only` 与 `--pdf-only` 同时传时以 md-only 为准。
+10. **`--docx-only` 需要 pandoc**：没装 pandoc 时先 `pip install -r "$SKILL/requirements-word.txt"`（`pypandoc-binary` 自带可执行文件，代码会自动找到）；也可用 `WXARCH_PANDOC` 指定路径。想给已抓过 PDF 的号再补一份 Word：先把该号 `done` 的文章重置为 `new`（`UPDATE articles SET status='new', error=NULL, dir=NULL WHERE biz='…' AND status='done'`），再跑 `fetch --docx-only`——旧 PDF 文件不会被动，同名 `.docx` 与 `.pdf` 并存在同一目录，最后把 DB 里的 dir 指回 docx 即可（重抓后自动）。

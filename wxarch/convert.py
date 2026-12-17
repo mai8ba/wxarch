@@ -111,11 +111,23 @@ def html_to_pdf(html_path: Path, pdf_path: Path) -> tuple[bool, str]:
     return False, "PDF 生成失败：" + (err[-1][:120] if err else "未知错误")
 
 
+def _find_pandoc() -> str | None:
+    """找 pandoc：环境变量 WXARCH_PANDOC → PATH 里的 pandoc → pypandoc-binary 自带的 pandoc。"""
+    exe = os.environ.get("WXARCH_PANDOC") or shutil.which("pandoc")
+    if exe:
+        return exe
+    try:  # pip install pypandoc-binary 会自带一个 pandoc 可执行文件（约 30MB）
+        import pypandoc
+        return pypandoc.get_pandoc_path()
+    except Exception:
+        return None
+
+
 def html_to_docx(html_path: Path, docx_path: Path) -> tuple[bool, str]:
-    """用 pandoc 把离线 HTML 转 Word；本机没装 pandoc 就跳过。"""
-    pandoc = shutil.which("pandoc")
+    """用 pandoc 把离线 HTML 转 Word；找不到 pandoc 时给出安装提示。"""
+    pandoc = _find_pandoc()
     if not pandoc:
-        return False, "未安装 pandoc，跳过 Word（可选：https://pandoc.org/installing.html）"
+        return False, "未安装 pandoc，跳过 Word（可选：pip install pypandoc-binary，或 https://pandoc.org/installing.html）"
     out = docx_path.resolve()
     cmd = [pandoc, html_path.name, "-f", "html", "-t", "docx", "-o", str(out), "--resource-path", "."]
     try:
