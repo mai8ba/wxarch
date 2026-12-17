@@ -7,10 +7,10 @@
 | 命令 | 作用 | 关键参数 |
 |---|---|---|
 | `probe <url>` | 只解析文章链接：标题 / 公众号 / `__biz` / 发布时间 | `--json` |
-| `fetch-url <url>` | 单篇归档（不需凭证） | `--md-only` `--pdf` `--docx` `--no-raw` |
+| `fetch-url <url>` | 单篇归档（不需凭证） | `--md-only` `--pdf-only` `--pdf` `--docx` `--no-raw` |
 | `harvest_mem.py --biz <biz> --out links.txt` | **从微信进程内存提取全量文章链接**（脚本在 scripts/，不在 wxarch 包内） | 见 SKILL.md Step 2 |
 | `import <file>` | 导入链接清单（txt / JSON 列表 / 旧工具下载记录） | |
-| `fetch` | 抓 `status=new` 的文章 | `--biz` `--limit N` `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
+| `fetch` | 抓 `status=new` 的文章 | `--biz` `--limit N` `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
 | `status` | 看每个号的文章总数 / 各状态 / 目录 | `--biz` |
 | `list` | 用凭证翻 `getmsg`（仅微信 3.9.x + capture 路线） | `--biz` `--max-pages 5` `--delay 4` `--restart` |
 | `capture` | 本地代理抓 getmsg 凭证（4.2+ 实测无效） | `--once` `--duration` `--no-proxy` `--upstream` |
@@ -30,6 +30,11 @@
 纯 MD（`--md-only`）：
 ```
 archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.md      # 平铺；次条加 _idx；无图/无 html/无 meta
+```
+
+纯 PDF（`--pdf-only`）：
+```
+archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.pdf     # 平铺；图片内嵌；次条加 _idx；临时 HTML/图片渲染后即删
 ```
 
 富格式（默认）：

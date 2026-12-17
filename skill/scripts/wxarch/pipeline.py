@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import queue
 import random
+import shutil
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +28,7 @@ class ArchiveOptions:
     pdf: bool = False
     docx: bool = False
     md_only: bool = False   # 纯 Markdown：只写一个 .md 文件（平铺在公众号目录下），不下载图片、不写 HTML/meta
+    pdf_only: bool = False  # 纯 PDF：只写一个 .pdf 文件（内嵌本地图片，平铺在公众号目录下），不保留 HTML/MD/图片/原始页面
 
 
 @dataclass
@@ -178,6 +181,35 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
         return ArchiveResult(ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel,
                              warnings=[warn] if warn else [])
 
+    if opts.pdf_only:
+        # 纯 PDF：HTML + 图片放到系统临时目录里渲染，只把 <日期_时间_标题>.pdf 留在公众号目录
+        name = stem + (f"_{ref.idx}" if ref.idx != "1" else "")
+        pdf_path = acc_dir / (name + ".pdf")
+        tmp_dir = Path(tempfile.mkdtemp(prefix="wxarch-pdf-"))
+        try:
+            failed = download_images(client, parsed.images, tmp_dir / "images")
+            html_text = parsed.content_html
+            for img in parsed.images:
+                if img.name in failed and img.url:
+                    html_text = html_text.replace(f"images/{img.name}", img.url)
+            html_path = tmp_dir / "index.html"
+            html_path.write_text(html_text, encoding="utf-8")
+            ok, msg = convert.html_to_pdf(html_path, pdf_path)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        if not ok:
+            raise ArticleError("failed", msg or "PDF 生成失败")
+        rel = pdf_path.relative_to(config.ROOT).as_posix()
+        warnings: list[str] = []
+        if failed:
+            warnings.append(f"{len(failed)} 张图片下载失败，PDF 中缺图")
+        warn = _mark_done(ref, parsed, link, rel)
+        if warn:
+            warnings.append(warn)
+        return ArchiveResult(ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel,
+                             images_ok=len(parsed.images) - len(failed), images_total=len(parsed.images),
+                             warnings=warnings)
+
     art_dir = acc_dir / stem
     art_dir.mkdir(parents=True, exist_ok=True)
 
@@ -300,7 +332,7 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
             return "failed", f"{short} —— {exc}"
         short = (res.title or short)[:26]
         extra = f"，告警：{'；'.join(res.warnings)}" if res.warnings else ""
-        if opts.md_only:
+        if opts.md_only or opts.pdf_only:
             return "done", f"完成 {short} → {res.dir}{extra}"
         return "done", f"完成 {short} → {res.dir}（图 {res.images_ok}/{res.images_total}{extra}）"
 

@@ -73,14 +73,14 @@ python tools\harvest_mem.py --biz <__biz> --out links.txt
 | 命令 | 作用 | 常用参数 |
 |---|---|---|
 | `probe <url>` | 只解析文章链接：标题 / 公众号名 / `__biz` / 发布时间（不下载不落盘） | `--json` |
-| `fetch-url <url>` | 单篇归档，不需要凭证 | `--md-only` `--pdf` `--docx` `--no-raw` |
+| `fetch-url <url>` | 单篇归档，不需要凭证 | `--md-only` `--pdf-only` `--pdf` `--docx` `--no-raw` |
 | `capture` | 起本地代理（默认 127.0.0.1:8899，自动切系统代理并在退出时还原），从微信流量截获 getmsg 凭证和列表 | `--once` 抓到凭证自动退出；`--duration 秒`；`--no-proxy`；`--upstream http://127.0.0.1:7897` |
 | `cert` | 打印 mitmproxy 根证书路径 / `--install` 导入当前用户根证书库 | `--install` |
 | `proxy on\|off\|status` | 手动切/还原/查看 Windows 系统代理 | `--port` |
 | `creds set --url <URL>` / `creds list` | 从抓包工具里复制来的 getmsg 请求 URL 导入凭证 / 查看凭证（key 一般 20~30 分钟过期） | |
 | `list` | 用凭证调 `profile_ext?action=getmsg` 翻页，按账号记录 offset 可中断续翻 | `--biz` `--max-pages 5` `--delay 4` `--restart` |
 | `import <file>` | 导入链接清单（纯文本、JSON 列表、`{"articles": {url: {...}}}` 旧记录格式） | |
-| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--workers N` `--no-raw` `--retry-failed` |
+| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--pdf-only` `--workers N` `--no-raw` `--retry-failed` |
 | `status` | 看每个公众号的文章总数与各状态、列表进度、目录 | `--biz` |
 
 退出码：0 正常；1 错误；2 触发风控/连续失败被暂停（进度已保存，稍后重跑即可）。
@@ -99,6 +99,9 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 
 **纯 Markdown 模式（`--md-only`，不要图片）**：每篇只写一个文件，平铺在公众号目录下：
 `archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.md`（不建子目录、不下载图片、不写 HTML/meta；Markdown 里的图片语法已剔除，文首保留 公众号/作者/发布时间/原文链接）。
+
+**纯 PDF 模式（`--pdf-only`）**：每篇只写一个 PDF，平铺在公众号目录下：
+`archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>.pdf`（本地图片内嵌进 PDF；渲染用的 HTML+图片放在系统临时目录，打完即删；次条加 `_idx`）。用本机 Edge/Chrome 无头打印，每个 PDF 用独立临时 `--user-data-dir`，可配合 `--workers 3~4` 并发（实测 4 并发约 3~4 篇/分钟）。
 
 ## 数据与状态
 
@@ -119,7 +122,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 45 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+当前 48 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
 
 ## 环境变量
 

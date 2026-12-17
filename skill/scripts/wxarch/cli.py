@@ -100,10 +100,11 @@ def _cmd_list(args) -> int:
 
 def _opts_from_args(args) -> ArchiveOptions:
     md_only = bool(getattr(args, "md_only", False))
+    pdf_only = bool(getattr(args, "pdf_only", False)) and not md_only
     return ArchiveOptions(keep_raw=not getattr(args, "no_raw", False),
-                          pdf=False if md_only else bool(getattr(args, "pdf", False)),
-                          docx=False if md_only else bool(getattr(args, "docx", False)),
-                          md_only=md_only)
+                          pdf=False if (md_only or pdf_only) else bool(getattr(args, "pdf", False)),
+                          docx=False if (md_only or pdf_only) else bool(getattr(args, "docx", False)),
+                          md_only=md_only, pdf_only=pdf_only)
 
 
 def _cmd_fetch(args) -> int:
@@ -136,6 +137,8 @@ def _cmd_fetch_url(args) -> int:
     print(f"标题：{res.title}")
     if opts.md_only:
         print("纯 Markdown 模式：未下载图片")
+    elif opts.pdf_only:
+        print("纯 PDF 模式：只保留 PDF 文件")
     else:
         print(f"公众号：{res.account_name or '（未知）'}｜图片：{res.images_ok}/{res.images_total}")
     for w in res.warnings:
@@ -252,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--pdf", action="store_true", help="额外生成 index.pdf（用本机 Edge/Chrome）")
     sp.add_argument("--docx", action="store_true", help="额外生成 index.docx（需已安装 pandoc）")
     sp.add_argument("--md-only", action="store_true", help="纯 Markdown：只写一个 .md（平铺在公众号目录），不下载图片、不写 HTML/meta")
+    sp.add_argument("--pdf-only", action="store_true", help="纯 PDF：每篇只写一个平铺的 .pdf（图片内嵌），不保留 HTML/MD/图片/原始页面")
     sp.add_argument("--workers", type=int, default=1, help="并发抓取线程数，默认 1；网络好可试 2~4")
     sp.add_argument("--no-raw", action="store_true", help="不保存 raw.html 原始页面")
     sp.add_argument("--retry-failed", action="store_true", help="把之前 failed 的文章也重新排队")
@@ -264,6 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("fetch-url", help="不用凭证，直接下载单篇公开文章")
     sp.add_argument("url")
     sp.add_argument("--md-only", action="store_true", help="纯 Markdown：只写 .md，不下载图片")
+    sp.add_argument("--pdf-only", action="store_true", help="纯 PDF：只写 .pdf（图片内嵌）")
     sp.add_argument("--pdf", action="store_true")
     sp.add_argument("--docx", action="store_true")
     sp.add_argument("--no-raw", action="store_true")

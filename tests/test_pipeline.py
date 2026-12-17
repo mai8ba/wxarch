@@ -107,6 +107,35 @@ class TestArchive(unittest.TestCase):
         self.assertEqual(len(list((self.root / "archive" / "测试公众号_NjUwNg").iterdir())), 2)
         self.assertEqual(db.stats("MzE5ODQwNjUwNg==")["by_status"], {"done": 2})
 
+    def test_pdf_only_flat_file(self):
+        seen = {}
+
+        def fake_pdf(html_path, pdf_path):
+            html_path = Path(html_path)
+            seen["html"] = html_path.exists()
+            seen["img"] = (html_path.parent / "images" / "001.jpg").exists()
+            pdf_path = Path(pdf_path)
+            pdf_path.write_bytes(b"%PDF-1.4 fake pdf content")
+            return True, ""
+
+        with mock.patch.object(pipeline.convert, "html_to_pdf", side_effect=fake_pdf):
+            res = pipeline.archive_article(FakeImgClient(), HTML, "https://mp.weixin.qq.com/s/CU4g8B_FURVTpwiK-1Db1w",
+                                           opts=ArchiveOptions(pdf_only=True))
+        self.assertTrue(seen.get("html") and seen.get("img"))   # 渲染时图片/HTML 在临时目录里就绪
+        self.assertTrue(res.dir.endswith(".pdf"))
+        pdf_path = self.root / res.dir
+        self.assertTrue(pdf_path.exists())
+        self.assertEqual([p.name for p in pdf_path.parent.iterdir()], [pdf_path.name])  # 只留 pdf，无 images/html/meta
+        self.assertEqual(db.stats("MzE5ODQwNjUwNg==")["by_status"], {"done": 1})
+
+    def test_pdf_only_failure_marks_failed(self):
+        with mock.patch.object(pipeline.convert, "html_to_pdf", return_value=(False, "PDF 生成失败：boom")):
+            with self.assertRaises(ArticleError) as cm:
+                pipeline.archive_article(FakeImgClient(), HTML, "https://mp.weixin.qq.com/s/CU4g8B_FURVTpwiK-1Db1w",
+                                         opts=ArchiveOptions(pdf_only=True))
+        self.assertEqual(cm.exception.kind, "failed")
+        self.assertEqual([p.name for p in (self.root / "archive" / "测试公众号_NjUwNg").iterdir()], [])
+
     def test_deleted_article_not_archived(self):
         html = "<html><body><div>该内容已被发布者删除</div>" + "x" * 300 + "</body></html>"
         with self.assertRaises(ArticleError) as cm:

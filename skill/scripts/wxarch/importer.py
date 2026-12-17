@@ -93,9 +93,11 @@ def load_links(path) -> tuple[list[dict], dict]:
 def import_links(path, log=print) -> dict:
     items, stats = load_links(path)
     inserted, dup = db.upsert_articles(items)
+    refreshed = db.refresh_urls(items)
     bizs = sorted({i["biz"] for i in items})
     for b in bizs:
         db.ensure_account(b)
+    extra = f"，刷新未归档文章链接 {refreshed} 条" if refreshed else ""
     log(f"文件格式：{stats['format']}；链接 {stats['records']} 条 → 可导入 {len(items)} 篇"
-        f"（新增 {inserted}，已存在 {dup}），跳过短链 {stats['short']} 条、无法解析 {stats['invalid']} 条")
-    return {"inserted": inserted, "dup": dup, "total": len(items), "bizs": bizs, **stats}
+        f"（新增 {inserted}，已存在 {dup}{extra}），跳过短链 {stats['short']} 条、无法解析 {stats['invalid']} 条")
+    return {"inserted": inserted, "dup": dup, "refreshed": refreshed, "total": len(items), "bizs": bizs, **stats}

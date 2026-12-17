@@ -162,6 +162,26 @@ def upsert_articles(items: Iterable[dict]) -> tuple[int, int]:
     return inserted, skipped
 
 
+def refresh_urls(items: Iterable[dict]) -> int:
+    """重复导入链接清单时，刷新尚未归档文章（new/failed）的 url/sn。
+
+    典型场景：第一次导入的旧清单是不带 chksm 的长链接（会被验证页拦），
+    重新导入带 chksm 的新清单后应把库里的 URL 换掉。已 done/deleted/skipped 的不动。
+    """
+    refreshed = 0
+    con = connect()
+    with con:
+        for it in items:
+            cur = con.execute(
+                "UPDATE articles SET url=?, sn=? WHERE biz=? AND mid=? AND idx=? "
+                "AND status IN ('new','failed') AND (url IS NULL OR url != ?)",
+                (it["url"], it.get("sn"), it["biz"], it["mid"], it["idx"], it["url"]),
+            )
+            refreshed += cur.rowcount
+    con.close()
+    return refreshed
+
+
 def articles_to_fetch(biz: str | None = None, limit: int | None = None,
                       retry_failed: bool = False) -> list[dict]:
     statuses = ["new"] + (["failed"] if retry_failed else [])

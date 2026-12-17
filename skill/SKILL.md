@@ -10,7 +10,7 @@ description: 批量下载微信公众号全部历史文章并归档为 Markdown/
 
 ## 核心定位
 
-给一个公众号文章链接（或公众号名），把这个号的全部历史文章抓下来：识别账号 → 拿全量链接 → 断点抓取 → 导出 纯 Markdown（默认推荐）或 带图片的离线 HTML（可选 PDF/Word），并校验交付。
+给一个公众号文章链接（或公众号名），把这个号的全部历史文章抓下来：识别账号 → 拿全量链接 → 断点抓取 → 导出 纯 Markdown（默认推荐）/ 纯 PDF（每篇一个平铺 .pdf）/ 带图片的离线 HTML（可选 PDF/Word），并校验交付。
 
 - 适用：Windows 电脑版微信 4.x 环境下，归档 **任意公开公众号** 的全部历史文章（实测 2014–2026 共 1485 篇的号可全量拿下）。
 - 不适用：需要登录才能看的内容；视频号视频/直播下载（视频/分享类文章会被记为 skipped）；批量转载/二次分发（版权归原作者，只建议归档自己有权留存的内容）。
@@ -93,7 +93,14 @@ python -m wxarch fetch --biz "<biz>" --md-only --workers 6 --delay 0.5 --pause-e
 ```
 
 - 1000+ 篇约 10~15 分钟（实测 6 并发 + 0.5s 间隔 ≈ 2 篇/秒，全程未触发风控）。用后台任务运行并把输出写日志文件；隔 1~2 分钟看一次 `status` 或 `archive/<号名>_<biz后缀>/` 文件数即可，不要空等。
-- **想要的不是纯 MD**（要 HTML+本地图片 / PDF / Word）：去掉 `--md-only`；可加 `--pdf`（本机 Edge/Chrome 无头打印）、`--docx`（需 pandoc）、`--no-raw`（不存 4MB 原始 HTML）。
+- **纯 PDF（每篇一个平铺 .pdf，图片内嵌，适合用户说「保存成 PDF」）**：
+
+```bash
+python -m wxarch fetch --biz "<biz>" --pdf-only --workers 4 --delay 0.3 --pause-every 0
+```
+
+  走本机 Edge/Chrome 无头打印，每个 PDF 启动一次浏览器，实测约 15 秒/篇，4 并发 ≈ 3~4 篇/分钟（183 篇约 10 分钟；1000+ 篇要 4~5 小时、占 10GB+ 磁盘——先跟用户确认）。先确认 `archive/<号名>_<biz后缀>/` 所在磁盘余量（约 10MB/篇）。
+- **想要的不是纯 MD / 纯 PDF**（要 HTML+本地图片 / PDF 与 MD 同时保留 / Word）：去掉 `--md-only` / `--pdf-only`；可加 `--pdf`（另存 index.pdf）、`--docx`（需 pandoc）、`--no-raw`（不存 4MB 原始 HTML）。
 - 中途被停/中断：**重跑同一条命令**自动续抓；`--retry-failed` 重试 failed；`skipped` 是视频/分享类没有图文正文的，不用管。
 
 ### Step 5：校验与交付
@@ -136,6 +143,8 @@ archive/白鸽美育IP孵化_MDYxMQ/
 …
 ```
 
+纯 PDF 模式（`--pdf-only`）：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>.pdf` 平铺，每篇一个 PDF（文内图片已内嵌）；渲染用的 HTML+图片在系统临时目录生成、打完即删；次条同样加 `_idx`。
+
 非纯 MD 模式：`archive/<号名>_<biz后缀>/<YYYY-MM-DD_HHMM>_<标题>/` 内含 `index.html`（脚本已清、图片指向 `images/`）、`index.md`、`raw.html`、`meta.json`、`images/001.jpg…`、可选 `index.pdf` / `index.docx`。完整命令与参数见 `references/cli-reference.md`。
 
 ---
@@ -150,3 +159,4 @@ archive/白鸽美育IP孵化_MDYxMQ/
 6. **同一次推送的主条 / 次条**可能同时间、标题前 50 字相同：`--md-only` 文件名的次条已自动加 `_2` 等 `_idx` 后缀；校验用「done 数 == 文件数」，不要手工按标题去重。
 7. **代理软件会打架**：Clash Verge 等会每 ~16 秒把系统代理写回 7897（若还要试 `capture`，先退出 Clash 的“系统代理”，或循环 `wxarch proxy on --port 8899`，结束 `wxarch proxy off` 还原）。当前主流程不碰系统代理，正常不受影响。
 8. **合规与隐私**：只归档自己有权留存的内容；`data/wxarch.db`、`archive/`、`links.txt`（含带 chksm 的链接）不要提交到公开仓库（仓库 `.gitignore` 已排除前两者，`links.txt` 要自己注意）。
+9. **`--pdf-only` / `--pdf` 慢且吃磁盘**：每个 PDF 都要起一次本机 Edge/Chrome 无头实例（约 15 秒/篇，10MB 左右/篇）；找不到 Edge/Chrome 会直接失败。并发用 `--workers 3~4` 即可，别再高；1000+ 篇的号先确认磁盘与耗时（4~5 小时 / 10GB+），必要时先抓纯 MD。`--md-only` 与 `--pdf-only` 同时传时以 md-only 为准。

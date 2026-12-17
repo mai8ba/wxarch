@@ -66,6 +66,31 @@ class TestImport(unittest.TestCase):
         a = [x for x in db.articles_to_fetch(BIZ) if x["mid"] == "2247487904" and x["idx"] == "1"][0]
         self.assertEqual((a["title"], a["publish_ts"]), ("A", 1792292005))
 
+    def test_reimport_refreshes_urls_for_unfinished_articles(self):
+        f1 = self.root / "old.txt"
+        f1.write_text(URL1 + "\n" + URL2, encoding="utf-8")
+        importer.import_links(f1, log=lambda *_: None)
+        # 第一次：不带 chksm 的旧链接
+        arts = db.articles_to_fetch(BIZ)
+        self.assertFalse(any("chksm=" in a["url"] for a in arts))
+        # 标一篇为 done，另一篇保持 new
+        db.set_status(BIZ, "2247487904", "1", "done", dir="archive/x.md")
+        # 第二次：带 chksm 的新清单
+        u1 = URL1 + "&chksm=aaaa1111"
+        u2 = URL2.replace("idx=2", "idx=2&chksm=bbbb2222")
+        f2 = self.root / "new.txt"
+        f2.write_text(u1 + "\n" + u2, encoding="utf-8")
+        res = importer.import_links(f2, log=lambda *_: None)
+        self.assertEqual((res["inserted"], res["dup"], res["refreshed"]), (0, 2, 1))
+        new = db.articles_to_fetch(BIZ)
+        self.assertEqual(len(new), 1)
+        self.assertEqual(new[0]["idx"], "2")
+        self.assertIn("chksm=bbbb2222", new[0]["url"])
+        con = db.connect()
+        done_url = con.execute("select url from articles where biz=? and mid='2247487904' and idx='1'", (BIZ,)).fetchone()["url"]
+        con.close()
+        self.assertNotIn("chksm=", done_url)  # done 的不动
+
     def test_missing_file(self):
         with self.assertRaises(RuntimeError):
             importer.import_links(self.root / "nope.json", log=lambda *_: None)

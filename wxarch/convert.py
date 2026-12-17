@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -82,13 +83,18 @@ def _find_browser() -> str | None:
 
 
 def html_to_pdf(html_path: Path, pdf_path: Path) -> tuple[bool, str]:
-    """用本机 Edge/Chrome 无头模式把离线 HTML 打成 PDF（无需额外 Python 依赖）。"""
+    """用本机 Edge/Chrome 无头模式把离线 HTML 打成 PDF（无需额外 Python 依赖）。
+
+    每次用独立的临时 --user-data-dir，保证多线程/多进程并发打印互不抢锁。
+    """
     exe = _find_browser()
     if not exe:
         return False, "未找到 Edge/Chrome，跳过 PDF"
+    profile_dir = tempfile.mkdtemp(prefix="wxarch-edge-")
     cmd = [
         exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
         "--disable-extensions", "--no-pdf-header-footer", "--allow-file-access-from-files",
+        f"--user-data-dir={profile_dir}",
         f"--print-to-pdf={pdf_path.resolve()}", "--virtual-time-budget=8000",
         html_path.resolve().as_uri(),
     ]
@@ -97,6 +103,8 @@ def html_to_pdf(html_path: Path, pdf_path: Path) -> tuple[bool, str]:
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"PDF 生成失败：{exc}"
+    finally:
+        shutil.rmtree(profile_dir, ignore_errors=True)
     if pdf_path.exists() and pdf_path.stat().st_size > 1000:
         return True, ""
     err = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
