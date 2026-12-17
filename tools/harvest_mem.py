@@ -28,7 +28,6 @@ import re
 import sys
 import time
 import urllib.parse
-from ctypes import wintypes
 
 IS_WINDOWS = platform.system() == "Windows"
 
@@ -42,14 +41,14 @@ except ImportError:  # pragma: no cover
 k32 = None
 if IS_WINDOWS:
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
     k32.VirtualQueryEx.restype = ctypes.c_size_t
-    k32.VirtualQueryEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
-    k32.ReadProcessMemory.restype = wintypes.BOOL
-    k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+    k32.VirtualQueryEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    k32.ReadProcessMemory.restype = ctypes.c_int
+    k32.ReadProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                                       ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
 
 PAT_URL = re.compile(rb"https?://mp\.weixin\.qq\.com/s\?[A-Za-z0-9_=&;%\.\-]{30,400}")
 RE_MID = re.compile(r"^\d{8,12}$")
@@ -62,9 +61,9 @@ TARGETS = ("wechatappex.exe", "weixin.exe", "wechat.exe")
 class MBI(ctypes.Structure):
     _fields_ = [
         ("BaseAddress", ctypes.c_ulonglong), ("AllocationBase", ctypes.c_ulonglong),
-        ("AllocationProtect", wintypes.DWORD), ("__alignment1", wintypes.DWORD),
-        ("RegionSize", ctypes.c_ulonglong), ("State", wintypes.DWORD),
-        ("Protect", wintypes.DWORD), ("Type", wintypes.DWORD), ("__alignment2", wintypes.DWORD),
+        ("AllocationProtect", ctypes.c_uint32), ("__alignment1", ctypes.c_uint32),
+        ("RegionSize", ctypes.c_ulonglong), ("State", ctypes.c_uint32),
+        ("Protect", ctypes.c_uint32), ("Type", ctypes.c_uint32), ("__alignment2", ctypes.c_uint32),
     ]
 
 
