@@ -103,7 +103,10 @@ def _classify_missing_page(html: str) -> ArticleError:
         if pat in text:
             return ArticleError("deleted", f"文章不可访问（{pat}）")
     if any(k in text for k in ("share_content_page", "js_video")):
-        return ArticleError("unsupported", "视频/分享类内容，没有图文正文")
+        # 视频/分享页没有正文，但 og:title 仍有标题：带进错误信息，便于 skipped 列表里辨认
+        m = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', text, re.I)
+        title = _html.unescape(m.group(1)).strip() if m else "无标题"
+        return ArticleError("unsupported", f"视频/分享类内容，没有图文正文（{title[:60]}）")
     return ArticleError("invalid", "页面里没有找到正文节点 #js_content")
 
 

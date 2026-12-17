@@ -78,10 +78,19 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(cm.exception.kind, "blocked")
 
     def test_video_share_page(self):
-        html = "<html><body><div class='share_content_page'><div class='js_video'></div></div>" + "x" * 300 + "</body></html>"
+        html = ("<html><head><meta property='og:title' content='视频分享标题 &amp; 测试'></head>"
+                "<body><div class='share_content_page'><div class='js_video'></div></div>" + "x" * 300 + "</body></html>")
         with self.assertRaises(ArticleError) as cm:
             extract_article(html)
         self.assertEqual(cm.exception.kind, "unsupported")
+        self.assertIn("视频分享标题 & 测试", cm.exception.message)
+
+    def test_video_share_page_without_title(self):
+        html = "<html><body><div class='share_content_page'></div>" + "x" * 300 + "</body></html>"
+        with self.assertRaises(ArticleError) as cm:
+            extract_article(html)
+        self.assertEqual(cm.exception.kind, "unsupported")
+        self.assertIn("无标题", cm.exception.message)
 
     def test_invalid_page(self):
         with self.assertRaises(ArticleError) as cm:

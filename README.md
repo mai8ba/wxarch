@@ -125,7 +125,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 49 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+当前 50 个用例全部通过、默认不联网（CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
 
 ## 环境变量
 
