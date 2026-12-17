@@ -45,10 +45,35 @@ CREATE TABLE IF NOT EXISTS articles (
     error TEXT,
     dir TEXT,
     fetched_at REAL,
+    read_num INTEGER,
+    like_num INTEGER,
+    comment_num INTEGER,
+    share_num INTEGER,
+    reward_num INTEGER,
+    old_like_num INTEGER,
+    collect_num INTEGER,
+    ip_location TEXT,
+    follower_num INTEGER,
+    is_original INTEGER,
     PRIMARY KEY (biz, mid, idx)
 );
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
 """
+
+# 互动数据字段；老数据库用 ALTER TABLE 增量迁移（不重建表、不清空数据）
+INTERACTION_FIELDS = {
+    "read_num": "INTEGER", "like_num": "INTEGER", "comment_num": "INTEGER",
+    "share_num": "INTEGER", "reward_num": "INTEGER", "old_like_num": "INTEGER",
+    "collect_num": "INTEGER", "ip_location": "TEXT", "follower_num": "INTEGER",
+    "is_original": "INTEGER",
+}
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(articles)")}
+    for name, typ in INTERACTION_FIELDS.items():
+        if name not in cols:
+            con.execute(f"ALTER TABLE articles ADD COLUMN {name} {typ}")
 
 
 def connect() -> sqlite3.Connection:
@@ -56,6 +81,7 @@ def connect() -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    _migrate(con)
     return con
 
 
@@ -160,6 +186,21 @@ def upsert_articles(items: Iterable[dict]) -> tuple[int, int]:
                 skipped += 1
     con.close()
     return inserted, skipped
+
+
+def set_interaction(biz: str, mid: str, idx: str, values: dict) -> None:
+    """写入文章页解析出的互动数据；只更新实际取到值的字段（None 不覆盖）。"""
+    fields = {k: v for k, v in values.items() if k in INTERACTION_FIELDS and v is not None}
+    if not fields:
+        return
+    assignment = ", ".join(f"{k}=?" for k in fields)
+    con = connect()
+    with con:
+        con.execute(
+            f"UPDATE articles SET {assignment} WHERE biz=? AND mid=? AND idx=?",
+            (*fields.values(), biz, mid, idx),
+        )
+    con.close()
 
 
 def refresh_urls(items: Iterable[dict]) -> int:

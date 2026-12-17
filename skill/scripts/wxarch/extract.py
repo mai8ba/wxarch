@@ -46,6 +46,48 @@ class ParsedArticle:
     content_fragment: str = ""      # 清洗后的正文片段（用于转 Markdown）
     content_html: str = ""          # 清洗后的完整页面（已去脚本、图片指向本地）
     page_url: str = ""
+    stats: dict[str, int | str | None] = field(default_factory=dict)  # 互动数据：read_num/like_num/…（页面 JS 变量）
+
+
+def _parse_interaction(raw: str) -> dict[str, int | str | None]:
+    """从文章页 JS 变量 / window.cgiDataNew.user_info.appmsg_bar_data 提取互动数据。
+
+    匿名 HTTP 抓到的页面这些变量通常为空（"" * 1），此时不写 0，保持 None。
+    """
+    out: dict[str, int | str | None] = {}
+    js_names = {
+        "read_num": "read_num", "like_num": "like_num", "comment_num": "comment_num",
+        "share_num": "share_num", "reward_num": "reward_total_count",
+        "old_like_num": "old_like_count", "collect_num": "collect_count",
+        "follower_num": "follower_num",
+    }
+    for col, js in js_names.items():
+        m = re.search(r"var\s+" + js + r"\s*=\s*['\"]?(\d+)['\"]?", raw, re.I)
+        if m:
+            out[col] = int(m.group(1))
+
+    # 新版页面把互动指标放在 cgiDataNew.user_info.appmsg_bar_data 里（优先）
+    m = re.search(r"appmsg_bar_data:\s*\{([^{}]{0,1200})\}", raw)
+    if m:
+        block = m.group(1)
+        bar_keys = {
+            "read_num": "read_num", "like_num": "like_count", "comment_num": "comment_count",
+            "share_num": "share_count", "reward_num": "reward_total_count",
+            "old_like_num": "old_like_count", "collect_num": "collect_count",
+        }
+        for col, key in bar_keys.items():
+            mm = re.search(key + r"\s*:\s*['\"]?(\d+)", block)
+            if mm:
+                out[col] = int(mm.group(1))
+
+    for col, js in (("ip_location", "ip_location"), ("is_original", "is_original")):
+        m = re.search(r"var\s+" + js + r"\s*=\s*['\"]([^'\"]+)['\"]", raw, re.I)
+        if m:
+            if col == "ip_location":
+                out[col] = m.group(1)
+            elif m.group(1).isdigit():
+                out[col] = int(m.group(1))
+    return out
 
 
 _BLOCK_PATTERNS = (
@@ -301,4 +343,5 @@ def extract_article(html: str, page_url: str = "") -> ParsedArticle:
         ref=ref, title=title, account_name=account, gh_id=gh_id, author=author,
         digest=digest, publish_ts=publish_ts, images=images,
         content_fragment=content_fragment, content_html=content_html, page_url=page_url,
+        stats=_parse_interaction(raw),
     )

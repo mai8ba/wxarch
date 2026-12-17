@@ -156,6 +156,16 @@ class TestArchive(unittest.TestCase):
         self.assertEqual([p.name for p in docx_path.parent.iterdir()], [docx_path.name])
         self.assertEqual(db.stats("MzE5ODQwNjUwNg==")["by_status"], {"done": 1})
 
+    def test_interaction_stats_persisted(self):
+        html = HTML.replace("<script", "<script>window.cgiDataNew={user_info:{appmsg_bar_data:{read_num:4321,comment_count:9}}};</script><script", 1)
+        pipeline.archive_article(FakeImgClient(), html, "https://mp.weixin.qq.com/s/CU4g8B_FURVTpwiK-1Db1w",
+                                 opts=ArchiveOptions(md_only=True))
+        con = db.connect()
+        row = con.execute("select read_num, comment_num from articles where biz='MzE5ODQwNjUwNg=='").fetchone()
+        con.close()
+        self.assertEqual(row["read_num"], 4321)
+        self.assertEqual(row["comment_num"], 9)
+
     def test_deleted_article_not_archived(self):
         html = "<html><body><div>该内容已被发布者删除</div>" + "x" * 300 + "</body></html>"
         with self.assertRaises(ArticleError) as cm:

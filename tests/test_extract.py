@@ -71,6 +71,19 @@ class TestExtract(unittest.TestCase):
             extract_article(html)
         self.assertEqual(cm.exception.kind, "deleted")
 
+    def test_interaction_stats_from_js_vars(self):
+        html = ("<html><head><meta property='og:title' content='互动数据测试'></head><body>"
+                "<div id='js_content'>正文</div><script>"
+                "window.cgiDataNew={user_info:{appmsg_bar_data:{read_num:1234, like_count:56, comment_count:7}}};"
+                "var read_num = '999' * 1; var like_num = '' * 1; var ip_location = '上海';"
+                "</script>" + "x" * 300 + "</body></html>")
+        art = extract_article(html)
+        self.assertEqual(art.stats["read_num"], 1234)   # cgiDataNew 优先
+        self.assertEqual(art.stats["like_num"], 56)
+        self.assertEqual(art.stats["comment_num"], 7)
+        self.assertEqual(art.stats["ip_location"], "上海")
+        self.assertNotIn("share_num", art.stats)          # 空值不写 0
+
     def test_captcha_page(self):
         html = "<html><body><script>var PAGE_MID='mmbizwap:secitptpage/verify.html'; location='/mp/wappoc_appmsgcaptcha?poc_token=x'</script>" + "x" * 300 + "</body></html>"
         with self.assertRaises(ArticleError) as cm:

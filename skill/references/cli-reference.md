@@ -66,5 +66,5 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 ## 自检（改代码后）
 
 ```bash
-python -m unittest discover -s tests -p "test_*.py"     # 54 个用例（含 macOS 兼容性），默认不联网
+python -m unittest discover -s tests -p "test_*.py"     # 58 个用例（含 macOS 兼容性与数据层），默认不联网
 ```

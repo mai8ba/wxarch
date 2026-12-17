@@ -135,6 +135,8 @@ def _mark_done(ref: ArticleRef, parsed: ParsedArticle, link: str, rel_path: str)
         db.set_status(ref.biz, ref.mid, ref.idx, "done", error=None, dir=rel_path, fetched=True)
         db.fill_title(ref.biz, ref.mid, ref.idx, parsed.title)
         db.update_account(ref.biz, name=parsed.account_name or None)
+        if parsed.stats:
+            db.set_interaction(ref.biz, ref.mid, ref.idx, parsed.stats)
         return None
     except Exception as exc:  # 数据库写失败不应让已落盘的文章丢失
         return f"数据库更新失败：{exc}"

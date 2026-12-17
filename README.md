@@ -122,6 +122,9 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 ## 数据与状态
 
 - SQLite：`data/wxarch.db`；表 `creds` / `accounts` / `articles`，文章主键 `(biz, mid, idx)`（`sn` 会变，不用 URL 做键）
+- 互动数据字段：`articles` 表含 `read_num` / `like_num` / `comment_num` / `share_num` / `reward_num` / `old_like_num` / `collect_num` / `ip_location` / `follower_num` / `is_original`；老库通过 `ALTER TABLE` 自动增量迁移（不清数据）。
+  - 来源：`extract.py` 从文章页 JS 变量 `var read_num = "123" * 1`、`var like_num = …`、`var reward_total_count = …` 及新版 `window.cgiDataNew.user_info.appmsg_bar_data` 中提取，落库时优先 cgiDataNew；空值不写 0。
+  - 限制：**匿名 HTTP 抓文章页时这些变量通常是空的**，真实互动数需要微信会话参数（竞品也靠"有效阅读参数"）；可在微信公众号主页下滑时从 `article-item` 按钮名里的「阅读 X 赞 Y」采集，再按标题回填 `read_num` / `like_num`。
 - `accounts.list_offset / list_done`：翻页进度，`list` 中断后重跑自动续翻；`--restart` 从最新重扫检查新文章
 - 文章状态：`new` 待抓 / `done` 已归档 / `deleted` 已删除或违规 / `skipped` 非图文（视频/分享页） / `failed` 单篇失败；验证页拦截单篇重试一次仍失败记 `failed` 继续，连续 3 篇才按整体风控停抓（保留 `new`）
 - 文件名非法字符自动替换，标题截断 50 字（Windows 路径安全）
@@ -138,7 +141,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 54 个用例全部通过（含 macOS 兼容性用例；默认不联网，CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+当前 58 个用例全部通过（含 macOS 兼容性与数据层迁移用例；默认不联网，CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
 
 ## 环境变量
 

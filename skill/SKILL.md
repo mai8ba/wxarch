@@ -124,6 +124,7 @@ ls "archive/<号名>_<biz后缀>"/*.md | wc -l    # 纯 MD 模式下文件数应
 ```
 
 - `done` 数 == 磁盘 md 文件数；`failed` 应为 0（不是 0 就 `--retry-failed` 再跑一次）；`skipped` 数量写进汇报并说明原因（视频/分享页没有图文正文，其 error 字段带 og:title 标题，可列出具体篇名）。
+- **互动数据**：`articles` 表已含 `read_num` / `like_num` / `comment_num` / `share_num` / `reward_num` / `old_like_num` / `collect_num` / `ip_location` / `follower_num` / `is_original`，由 `extract.py` 从文章页 `var xxx = "123" * 1` 与 `window.cgiDataNew.user_info.appmsg_bar_data` 提取。**匿名 HTTP 抓取时这些变量通常为空，这是正常现象，不是 bug**；真实数值需要微信会话参数。可在微信主页下滑时顺手采集 UIA `article-item` 按钮名里的「阅读 X 赞 Y」（正则 `阅读\s*([\d.]+万?)\s*赞\s*([\d.]+万?)`），导出后按标题 join 回填 `read_num` / `like_num`。
 - 打 zip 交付（没有 `zip` 命令就用 python zipfile / PowerShell Compress-Archive）；抽检 1~2 篇：文首有 `# 标题`、`- 公众号：`、`- 发布时间：`、`- 原文链接：`，正文里没有 `![`。
 - 最终汇报：公众号名、文章总数（done / skipped）、时间跨度（最早/最晚文件名）、产物目录与 zip 路径。
 
@@ -176,3 +177,4 @@ archive/xxxx_MDYxMQ/
 8. **合规与隐私**：只归档自己有权留存的内容；`data/wxarch.db`、`archive/`、`links.txt`（含带 chksm 的链接）不要提交到公开仓库（仓库 `.gitignore` 已排除前两者，`links.txt` 要自己注意）。
 9. **`--pdf-only` / `--pdf` 慢且吃磁盘**：每个 PDF 都要起一次本机 Edge/Chrome 无头实例（约 15 秒/篇，10MB 左右/篇）；找不到 Edge/Chrome 会直接失败。并发用 `--workers 3~4` 即可，别再高；1000+ 篇的号先确认磁盘与耗时（4~5 小时 / 10GB+），必要时先抓纯 MD。`--md-only` 与 `--pdf-only` 同时传时以 md-only 为准。
 10. **`--docx-only` 需要 pandoc**：没装 pandoc 时先 `pip install -r "$SKILL/requirements-word.txt"`（`pypandoc-binary` 自带可执行文件，代码会自动找到）；也可用 `WXARCH_PANDOC` 指定路径。想给已抓过 PDF 的号再补一份 Word：先把该号 `done` 的文章重置为 `new`（`UPDATE articles SET status='new', error=NULL, dir=NULL WHERE biz='…' AND status='done'`），再跑 `fetch --docx-only`——旧 PDF 文件不会被动，同名 `.docx` 与 `.pdf` 并存在同一目录，最后把 DB 里的 dir 指回 docx 即可（重抓后自动）。
+11. **互动数字为空别当 bug**：匿名 HTTP 抓文章页时 `read_num/like_num/appmsg_bar_data` 基本都是空字符串/空对象；要真实数值得有微信会话参数（竞品也靠这个）。实用替代：滑主页时用 UIA 从 `article-item.Name` 里抓「阅读 X 赞 Y」，按标题回填。

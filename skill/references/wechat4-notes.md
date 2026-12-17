@@ -48,6 +48,13 @@
 - 结论均已回写 `SKILL.md` Step 2 / Step 3 的排障规则。
 - **skipped 条目没标题**：链接清单导入时标题为空，视频/分享页没有 `#js_content`，旧逻辑只记「视频/分享类内容，没有图文正文」，汇报时无法说明是哪几篇。修复：`_classify_missing_page` 对 unsupported 页读 `<meta property="og:title">` 并写进 error；`probe <该链接>` 会打印「失败：视频/分享类内容，没有图文正文（真实标题）」。已用 50 个单元测试 + 一个真实 skipped URL 验证，并回填了本轮 11 篇的标题。
 
+## 7. 互动数据层（2026-12-17 品牌星球案例）
+
+- 文章页真正有 `var read_num = "123" * 1` / `var like_num = "" * 1` / `var reward_total_count = ...`，以及新版 `window.cgiDataNew.user_info.appmsg_bar_data = {}`。**匿名 HTTP 抓取时基本全为空**，因为阅读数属于微信登录态数据；竞品的“完整互动数据”也要求先在微信打开文章取得有效阅读参数。
+- 实现：`db.INTERACTION_FIELDS` 定义 10 个字段，connect() 自动 `ALTER TABLE` 迁移老库；`extract._parse_interaction()` 先读 JS 变量、再用 `appmsg_bar_data` 覆盖；空字符串**不写 0**（保留 NULL）；`pipeline._mark_done()` 调 `db.set_interaction()` 只更新非 None 字段。
+- 替代取数：公众号主页的 UIA `article-item` 按钮名本身就带「阅读 698 赞 10」，下滑时按 `阅读\s*([\d.]+万?)\s*赞\s*([\d.]+万?)` 解析并按标题存一份 JSON，导出后用 `db.set_interaction` 按标题回填即可拿到真实阅读/点赞（本轮 3225 篇大号实测可行）。
+- 结论已同步到 SKILL.md Step 5 与 Gotcha 11。
+
 ## 6. 其它备选路线（未内置为命令）
 
 - **公众平台后台**（需用户自己的公众号扫码登录）：`searchbiz` 找 fakeid → `appmsg?action=list_ex` 分页拿 `app_msg_list`（title/link/create_time）→ `import`。注意仍要确认返回的链接形态（带 chksm 或短链）能否抓取。未在本次实测。
