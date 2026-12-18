@@ -1,4 +1,4 @@
-# 本地资料库与导出 · 1.1.0
+# 本地资料库与导出 · 1.2.0
 
 本页命令均在用户存放 data 和 archive 的工作目录运行。若仅有导出清单、下载工具保存的微信 HTML 或归档 Markdown，直接传 `--source`。只读命令不会联网、补采或改动原资料。以下示例均假定对原文有相应使用权限。
 
@@ -6,13 +6,53 @@
 
 ~~~powershell
 $skill = Join-Path $env:USERPROFILE '.workbuddy\skills\wechat-mp-batch-download'
-$wx = Join-Path $skill 'scripts\wxarch.cmd'
+$wx = Join-Path $skill 'scripts\wxarch.ps1'
 & $wx --version
 & $wx audit
 & $wx export --out ".\资料\本地资料库.html" --with-body
 ~~~
 
 在其他目录执行时可以显式设 `$env:WXARCH_HOME='D:\你的归档项目'`。安装基本依赖使用 `python -m pip install -r "$skill\requirements.txt"`。处理 XLSX 另装 `python -m pip install -r "$skill\requirements-excel.txt"`。默认不需要新服务或远程授权。macOS 可用 `bash "$SKILL/scripts/wxarch.sh" audit`。Windows 和 Bash 启动器都沿用调用者的工作目录，解释器可用 WXARCH_PYTHON 指定。
+
+PowerShell 请用上述 .ps1 入口传递含 & 的长链接，避免经 cmd.exe 拆分参数。也可直接在项目根目录用 python -m wxarch。Windows 命令提示符中保留 .cmd 入口，地址需用双引号括起。
+
+## 从一篇文章定位同号资料
+
+Windows 可双击技能目录里的 `scripts\wxarch-check.cmd`，也可以把本地资料文件夹拖到入口上。窗口依赖完整的 Python 和 Tk。选择本地资料、可选的文章链接及对照清单，点击“生成并打开报告”。输入文件夹与输出报告应分开放置。命令行也可用 `guide` 打开窗口。
+
+~~~powershell
+& $wx audit --source ".\文章" --expected ".\已知索引.csv" --report ".\输出\核对.html"
+& $wx audit --source ".\文章" --from-article "$url" --report ".\输出\同一公众号.html"
+& $wx export --source ".\文章" --from-article "$url" --body-state ready -o ".\输出\本号合集.md"
+~~~
+
+将 `$url` 替换成一篇文章地址。长链接按公众号标识过滤，示例文章自身可以不在资料里。短链接必须在当前资料里有唯一归属，无法匹配就停止。公众号名称、标题和作者都可能重名，不能代替账号标识。这里仅核对可取得的清单，不能由此证明某位作者名下的全部账号。
+
+- **逐篇对照**　仅在指定 `--expected` 时以已知索引为范围。按文章标识精确匹配，不按同名标题合并。报告中的“未匹配”表示在本次本地资料中没有找到相同标识，需核对长短链接、标识或遗漏。对照清单中存在的正文和互动数字不会填入本地缺项。范围外本地文章数按两份清单整体计算。
+- **查缺和导出**　点击“需核对”“未匹配”“失败项”等筛选。顶部统计随账号、检索和时间范围变化，标签只筛选明细。最近 N 篇按每个已识别账号的已知日期排序。保存选单或导出 CSV 均包含全部匹配页。选单可以交给 `audit`、`export`、`search` 或 `fetch`。它只保存标识，不包含正文，不能直接新增本地文章。
+- **阅读和点赞**　按有记录的文章篇数分别统计。缺记录显示横线，真实的零值保留。阅读数据与正文状态分别判断。长链标签仅表示字段齐备，未验证在线可访问性。
+- **兼容已导出的资料**　支持 [V10 数据导出文档](https://www.wcplus.cn/doc/data_export_api) 所示的本地 JSON，既可读单篇的 `article` 与 `content`，也可读 `items` 数组。只把 `ready` 的 Markdown 纳入全文，过期、候选不唯一和过大等情况分别标注。没有文章链接或完整微信标识时，可用来源的账号与文章 ID 组合在本地去重，不能据此生成微信链接。发现分页提示时要核对其余文件。工具不主动连接外部服务。
+
+## 下载前后怎么核对
+
+~~~powershell
+& $wx fetch --from-article "$url" --limit 20 --plan --report ".\输出\任务预览.html"
+& $wx fetch --selection ".\选单.json" --plan
+& $wx fetch --selection ".\选单.json" --md-only --report ".\输出\归档进度.html"
+& $wx fetch --failed-only --selection ".\选单.json" --plan
+~~~
+
+只有第三条执行下载，请确认自己有权归档目标资料。预览和运行都从当前数据库取清单。没指定账号时，传入选单会在各账号里精确匹配选中标识，不传选单则沿用最近更新的账号。已完成的文章不会因选单重跑。指定 `--range` 后排除未知日期，多个日期段取并集，再按每号 `--limit` 截取。需要复现同一批请使用选单。
+
+| 选项 | 处理范围 |
+|---|---|
+| 默认 | 只处理 new |
+| `--retry-failed` | 处理 new 和 failed |
+| `--failed-only` | 仅 failed，保留原队列中的 new |
+| `--report 报告.html` | 预览、运行中或结束时的本地快照，刷新查看 |
+| `--overwrite-report` | 允许替换已有 wxarch 任务报告，不能覆盖输入或归档文件 |
+
+运行中有文章处理完成时，最多约每两秒写一次快照，结束或受控中断时再刷新。任务进度以落盘并登记结果为准，耗时包含本篇处理和写入，HTML 大小按解码后的 UTF-8 字节估算。数据库登记失败会暂停队列，先检查已写文件。需要查看实际文字完整性，请另跑 `audit`。未启动、失败、不可访问、非图文和已归档但有告警的记录分别保留。报告不含原始网页、登录参数或异常原文。
 
 ## 常用请求
 

@@ -2,15 +2,31 @@
 
 给一个公众号文章链接，把文章抓下来存成 **HTML + Markdown**（可选 PDF / Word）的本地归档工具。纯本地运行，数据都落在当前目录。
 
+## 1.2.0 归档核对与任务预览
+
+PowerShell 请使用 `wxarch.ps1` 直接传递含 & 的文章长链接。若系统不能运行脚本，可在项目根目录用 `python -m wxarch`。
+
+Windows 双击 `wxarch-check.cmd`，或将已下载的文章文件夹拖到它上面。选择本地资料后，可以粘贴同一公众号的一篇文章链接来缩小范围，也可以指定一份已知清单逐篇查缺。选择一个与输入目录分开的保存位置，生成的 HTML 直接在浏览器中打开。图形入口使用带 Tk 的 Python，默认用系统 Python，命令行核对无需 Tk。
+
+```powershell
+.\wxarch.ps1 audit --source ".\旧文章" --expected ".\索引.csv" --report ".\结果\核对.html"
+.\wxarch.ps1 fetch --all-accounts --limit 20 --plan --report ".\结果\预览.html"
+.\wxarch.ps1 fetch --selection ".\选单.json" --failed-only --plan
+```
+
+`audit`、`search`、`export` 和 `fetch` 都支持 `--from-article "文章链接"`。长链接按账号标识定位本地记录，短链接需要在清单中有唯一归属。一篇文章只能定位发布它的账号。核对页区分原文链接、可读文字和阅读点赞记录，支持按公众号、最近篇数和日期筛选，导出 CSV 或保存跨页选单。保留报告时请注意其中含有文章标题与原文链接。
+
+`fetch --plan` 只读预览已入库清单。执行已确认的任务时，去掉 `--plan` 可按选单归档有权限保存的公开文章。加 `--report` 生成进度快照，刷新文件查看进度。详情见[任务核对和选单](skill/references/library.md)。
+
 ## 1.1.0 本地资料库
 
 已有微信 HTML、Markdown 归档、ZIP 或文章清单时，可以直接在本机核对、搜索和导出。以下示例在仓库根目录运行，输入和输出分开放置。没有指定 `--source` 时读取当前项目的归档数据库。
 
 ~~~powershell
-.\wxarch.cmd audit --source ".\旧文章" --json
-.\wxarch.cmd search "知识库 复盘" --source ".\旧文章" --scope body --limit 10
-.\wxarch.cmd export --source ".\旧文章" --with-body -o ".\结果\文章资料库.html"
-.\wxarch.cmd export --source ".\清单.csv" --read-gt 5000 --links-only -o ".\结果\高阅读文章.csv"
+.\wxarch.ps1 audit --source ".\旧文章" --json
+.\wxarch.ps1 search "知识库 复盘" --source ".\旧文章" --scope body --limit 10
+.\wxarch.ps1 export --source ".\旧文章" --with-body -o ".\结果\文章资料库.html"
+.\wxarch.ps1 export --source ".\清单.csv" --read-gt 5000 --links-only -o ".\结果\高阅读文章.csv"
 ~~~
 
 打开导出的 HTML 可查正文、查看发文日历、跨页勾选并保存选单。导出清单时区分缺失、精确数、约数和下界。正文没有文字的图片、媒体和分享页可单独核对。使用 `--checkpoint` 可增量导出本地新增或变更的记录。查阅[资料库手册](skill/references/library.md)了解选单、统计口径和批量处理。

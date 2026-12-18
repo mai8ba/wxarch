@@ -26,6 +26,7 @@
 | test_import.py | 链接清单导入：旧工具下载记录 JSON、纯文本（含短链跳过）、JSON 列表、去重与增量、重复导入时刷新未归档文章的 URL（如补 chksm） | 否 |
 | test_cli.py | `--help`、`creds set/list`、`fetch-url` 端到端（本机 HTTP 服务）、`status`、无凭证报错 | 仅本机回环 |
 | test_library.py | 本地归档读取、跨号查询、日期及阅读阈值、选单、分段表格、增量导出和重名保护 | 否 |
+| test_tasks.py | 同号筛选、对账、导出文件兼容、任务快照、暂停、补失败和图形入口的数据处理 | 否 |
 
 fixtures/
 - `getmsg_page1.json` / `getmsg_page2.json`：getmsg 两页响应样例（覆盖 general_msg_list 为对象与字符串两种形态、次条、图片消息、&amp; 转义、#rd）。

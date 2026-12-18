@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="wxarch.task.v1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>任务核对 · wxarch</title>
+<style>
+:root{color-scheme:light;--ink:#182c36;--muted:#566b75;--faint:#6b7e87;--edge:#dbe4e7;--teal:#00695e;--pale:#e5f4ee;--blue:#315fb0;--warn:#985514;--amber:#fdf0d8}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f8;color:var(--ink);font:14px/1.55 Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,.bar{max-width:1360px;margin:auto;padding:0 clamp(18px,4vw,56px)}
+header{background:white;border-bottom:1px solid var(--edge)}
+.bar,.row,.actions,.brand,.line,.tools,.tabbar,.step,.values,.stat-name,.pager{display:flex;align-items:center;gap:12px}
+.bar,.row,.line,.tools,.step,.pager{justify-content:space-between}
+.bar{height:66px}.brand strong{font:bold 22px/1 "Segoe UI",sans-serif;letter-spacing:-.85px}
+.brand span{border-left:1px solid var(--edge);padding-left:16px;margin-left:4px;font-weight:600;color:var(--muted)}
+.logo{width:32px;height:32px}.sub,.pager,.meta,footer{color:var(--muted);font-size:13px}
+.dot{display:inline-block;width:7px;height:7px;background:currentColor;border-radius:50%;margin-right:7px;vertical-align:2px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,2vw,30px);letter-spacing:-.5px;line-height:1.4;overflow-wrap:anywhere}
+h2{font-size:17px}main{padding-bottom:24px}
+.head{margin:30px 0 22px;align-items:flex-end}.head .sub{margin-top:8px}.headline{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button,input,select{font:inherit;min-height:37px;border:1px solid #cbd8dd;border-radius:8px;background:white;color:var(--ink);padding:7px 12px;max-width:100%}
+button,select{cursor:pointer}button{font-weight:550;display:inline-flex;align-items:center;gap:8px;justify-content:center;white-space:nowrap}
+button:hover:not(:disabled){background:#f2f8f7;border-color:#8dafac}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #89b9ea;outline-offset:2px}
+button.primary{background:var(--teal);border-color:var(--teal);color:white}button.primary:hover:not(:disabled){background:#00544a}
+svg.icon{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#phase,.badge{font-size:12px;font-weight:600;display:inline-block;padding:3px 9px;border-radius:6px;white-space:nowrap;color:var(--muted);background:#edf1f4}
+#phase.good,.good{background:var(--pale);color:var(--teal)}#phase.wait,.wait{background:var(--amber);color:var(--warn)}
+#phase.active,.active{background:#eaf1fd;color:var(--blue)}.bad{background:#fae9e8;color:#a73534}
+.stats,.panel{background:white;border:1px solid var(--edge);border-radius:14px;box-shadow:0 3px 10px #19313f03}
+.stats{display:grid;grid-template-columns:1fr 1fr 1.14fr;padding:24px 0;margin-bottom:20px}
+.stat{padding:0 clamp(20px,2.3vw,35px);min-width:0;display:flex;justify-content:space-between;flex-direction:column;gap:12px;--accent:var(--teal)}
+.stat+.stat{border-left:1px solid var(--edge)}.stat:first-child{--accent:#3666b1}.stat:last-child{--accent:#586b89}
+.stat-name{font-size:15px;font-weight:600;gap:8px}.stat-name svg{color:var(--accent);width:19px;height:19px}
+.step>span{font-size:12px;color:var(--muted)}.values{align-items:baseline;gap:7px;line-height:1.12}
+.values b{font-size:32px;letter-spacing:-.7px;font-weight:630}.values>span{color:var(--muted)}
+.track{height:6px;background:#ebf0f2;border-radius:99px;overflow:hidden;flex:none}.track i{display:block;background:var(--accent);height:100%;border-radius:99px}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.metrics .values{margin-bottom:12px}.metrics .values b{font-size:25px}.metrics .values span{font-size:12px}
+.note{color:var(--muted);font-size:13px;line-height:1.5}
+#notice{background:#fffaee;border:1px solid #ecd6b5;padding:12px 16px;margin-bottom:16px;border-radius:10px;color:#85501a}
+.panel{overflow:hidden}.tools{padding:19px 24px 14px;flex-wrap:wrap}.tools h2 span{font-size:13px;color:var(--muted);font-weight:400;margin-left:9px}
+#controls,.scope{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.search{position:relative;width:282px;max-width:100%}.search svg{position:absolute;left:11px;top:11px;color:var(--muted)}
+.search input{padding-left:35px;min-width:min(265px,100%);width:100%}select{max-width:210px}
+#n{width:100px}input[type=date]{width:150px}.scope{padding:0 24px 11px;justify-content:flex-end}
+.tabbar{gap:7px;padding:0 24px 15px;flex-wrap:wrap}
+.tabbar button{min-height:32px;border:1px solid transparent;border-radius:8px;padding:5px 10px;background:#f4f7f8;color:var(--muted);font-size:13px;font-weight:500;gap:7px}
+.tabbar button[aria-pressed=true]{color:var(--teal);background:var(--pale);border-color:#b3ddd2;font-weight:650}
+.tabbar b{font-size:12px}
+#message{color:var(--warn);padding:0 24px 14px;font-size:13px}
+table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left}
+th{color:var(--muted);background:#f6f9fa;font-size:13px;font-weight:500;border-top:1px solid var(--edge)}
+th,td{padding:12px 10px;border-bottom:1px solid #e7edef}th:first-child,td:first-child{padding-left:24px}
+th:last-child,td:last-child{padding-right:24px}
+td{overflow-wrap:anywhere;font-size:13px}
+tbody tr:last-child td{border:0}
+tbody tr:hover{background:#f9fbfc}
+td a,.article-title{color:var(--ink);font-weight:550;font-size:14px;text-decoration:none}
+td a:hover{color:var(--teal);text-decoration:underline}
+.meta{font-size:12px;margin-top:3px}.num{text-align:right}.dim{color:var(--faint)}
+.date{width:113px}.link{width:86px}.status{width:152px}.num{width:83px}.detail{width:128px}
+.pager{padding:14px 24px;border-top:1px solid var(--edge);flex-wrap:wrap}.pager button{font-size:13px;min-height:32px;padding:4px 12px}
+#empty{text-align:center;padding:42px 20px;color:var(--muted)}
+footer{margin-top:17px}summary{cursor:pointer;font-weight:550}details p{margin:.6em 0;max-width:980px}
+small{font-size:12px}.tiny{font-size:12px;min-height:30px;padding:3px 9px}
+[hidden]{display:none!important}
+@media(max-width:1040px){.head{align-items:flex-start;flex-wrap:wrap}.stat{padding:0 17px}.tools{align-items:flex-start}.detail{width:96px}.status{width:108px}.num{width:73px}.date{width:102px}.link{width:75px}.metrics{gap:12px}.scope{justify-content:flex-start}}
+@media(max-width:800px){
+ .bar{height:56px}.brand{gap:8px}.brand strong{font-size:20px}.brand span{display:none}.bar .sub{font-size:11px}.logo{width:28px;height:28px}
+ .head{margin:22px 0 17px;gap:15px}.actions{gap:8px}.head .actions{width:100%}.head button{flex:auto;padding:7px 9px;font-size:13px}
+ .stats{grid-template-columns:1fr 1fr;padding:17px 0;margin-bottom:14px}.stat{padding:0 15px;gap:9px}.stat:last-child{grid-column:1 / 3;border-left:0;border-top:1px solid var(--edge);padding-top:15px;margin-top:15px}
+ .stat-name{font-size:14px}.values b{font-size:26px}.step>span{font-size:11px}.metrics .values b{font-size:21px}.note{font-size:12px}.metrics .values{margin-bottom:7px}
+ .tools{padding:16px}.tabbar{padding:0 16px 15px;gap:6px}.tabbar button{font-size:12px;padding:4px 8px}.scope{padding:0 16px 10px}
+ #controls{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#controls select{width:100%;max-width:none}.search{grid-column:span 2;width:100%}
+ table,tbody,td{display:block}thead{display:none}
+ tr{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding:15px 16px;border-top:1px solid var(--edge)}
+ td,td.num,td:first-child,td:last-child{padding:0;border:0;text-align:left;min-width:0;width:auto;display:flex;align-items:baseline;gap:7px;font-size:13px;flex-wrap:wrap}
+ td:first-child{grid-column:span 2;margin-bottom:3px;display:block}
+ td:not(:first-child)::before{content:attr(data-name);font-size:12px;color:var(--muted)}
+ .detail,.status{grid-column:span 2}td.date{gap:4px;white-space:nowrap}td.date::before{content:"发布";font-size:12px}.pager{padding:12px 16px;gap:8px}.badge{padding:2px 6px}
+}
+@media(max-width:485px){.stat:not(:last-child) .step{flex-direction:column;align-items:start;gap:3px}.brand strong{font-size:18px}.step{gap:8px}.metrics .values{gap:5px}.metrics .values b{font-size:20px}.pager{font-size:12px}.pager button{padding:3px 8px}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#00695e"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m6 12 10-5 10 5-10 5zM6 17l10 5 10-5M8 22.5l8 4 8-4"/></svg><strong>wxarch</strong><span>归档工作台</span></div>
+  <div class="row"><span class="sub" id="updated"></span><button class="tiny" id="refresh" hidden>刷新</button></div>
+</div></header>
+<main>
+<div class="row head">
+  <div><div class="headline"><h1 id="name">文章核对</h1><span id="phase"></span></div><p id="intro" class="sub"></p></div>
+  <div class="actions">
+    <button id="pick" title="保存当前筛选的全部文章标识，以便继续核对或导出"><svg class="icon" viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z"/></svg>保存选单</button>
+    <button id="csv" class="primary"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出筛选结果</button>
+  </div>
+</div>
+<div id="notice" hidden></div>
+<section class="stats" aria-label="清单统计">
+  <div class="stat">
+    <div class="step"><div class="stat-name"><svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2m2 7a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>原文链接</div><span id="linkPct"></span></div>
+    <div class="values"><b id="links"></b><span id="linkTotal"></span></div>
+    <div class="track"><i id="linkBar"></i></div><p class="note" id="linkNote"></p>
+  </div>
+  <div class="stat">
+    <div class="step"><div class="stat-name"><svg class="icon" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H5V3zM14 3v6h5M8 13h7m-7 4h5"/></svg><span id="bodyLabel">可读正文</span></div><span id="bodyPct"></span></div>
+    <div class="values"><b id="bodies"></b><span id="bodyTotal"></span></div>
+    <div class="track"><i id="bodyBar"></i></div><p class="note" id="bodyNote"></p>
+  </div>
+  <div class="stat">
+    <div class="step"><div class="stat-name"><svg class="icon" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V6m5 10V9"/></svg>互动数据</div><span>有记录的篇数</span></div>
+    <div class="metrics">
+      <div><div class="values"><b id="reads"></b><span>阅读量</span></div><div class="track"><i id="readBar"></i></div></div>
+      <div><div class="values"><b id="likes"></b><span>点赞量</span></div><div class="track"><i id="likeBar"></i></div></div>
+    </div>
+    <p class="note" id="metricNote"></p>
+  </div>
+</section>
+<section class="panel">
+  <div class="tools"><h2>文章明细<span id="hits" aria-live="polite"></span></h2>
+    <div id="controls">
+      <label class="search"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/></svg><input id="q" type="search" aria-label="标题、作者或公众号，也可粘贴文章链接" placeholder="搜索标题、作者或粘贴文章链接"></label>
+      <select id="account" aria-label="选择公众号"><option value="">全部公众号</option></select>
+      <select id="range" aria-label="筛选范围"><option value="all">全部范围</option><option value="count">每号最近 N 篇</option><option value="date">按发布日期</option></select>
+    </div>
+  </div>
+  <div class="scope" hidden id="dates"><input type="date" id="since" aria-label="起始日期"><span>至</span><input type="date" id="until" aria-label="截止日期"></div>
+  <div class="scope sub" id="count" hidden>每号最近 <input id="n" type="number" aria-label="每号篇数" min="1" step="1" value="20"> 篇</div>
+  <div id="filters" class="tabbar" role="group" aria-label="状态筛选"></div>
+  <p id="message" role="status" hidden></p>
+  <table aria-label="文章明细"><thead><tr id="columns"></tr></thead><tbody id="records"></tbody></table>
+  <div id="empty" hidden>当前条件下没有文章。<button class="tiny" id="reset">清除筛选</button></div>
+  <div class="pager"><span id="pos"></span><div class="actions"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div></div>
+</section>
+<footer><details><summary>统计和选单怎么用</summary>
+  <p id="scopeNote"></p>
+  <p>链接按本地记录中的格式分类，未联网验证可访问性。含账号、消息、篇序和 sn 的地址计为长链，其他带标识的地址另列。阅读或点赞显示“—”表示无可核实记录，实测的 0 保留，带“+”的是下界。</p>
+  <p>顶部统计对应当前公众号、关键词和范围。下方标签进一步筛选明细。粘贴微信文章链接可定位同一公众号，短链接需在这份报告内唯一匹配。最近 N 篇按每个公众号的已知发布时间计算。</p>
+  <p>保存选单仅包含当前筛选的文章标识，覆盖所有分页。可交给 wxarch 的 audit、export 或 fetch --plan 配合 --selection 使用。导出筛选结果会生成 CSV 文件。报告没有附带正文，分享前请核对标题和链接。</p>
+</details></footer>
+</main>
+<script type="application/json" id="payload">{{PAYLOAD}}</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {mode,updated,rows,info}=JSON.parse($("payload").textContent);
+const audit=mode==="audit", plan=mode==="plan", live=!audit&&!plan;
+const number=n=>n.toLocaleString("zh-CN");
+const set=(id,v)=>{$(id).textContent=v};
+const node=(tag,txt,cls="")=>{const el=document.createElement(tag);el.textContent=txt;el.className=cls;return el};
+const cmp=(a,b)=>a.published===b.published?0:a.published>b.published?-1:1;
+const saved=r=>["ready","done","warn"].includes(r.result);
+const problem=r=>["failed","warn","blocked","unindexed","check","skipped","deleted","other"].includes(r.result);
+const waiting=r=>["queued","retry"].includes(r.result);
+const unknown="（未识别）";
+const accounts=new Map();
+for(const r of rows) {
+  const key=r.biz||unknown;
+  if(!accounts.has(key)||r.account) accounts.set(key,r.account||key);
+}
+const names=[...accounts.values()],nameCounts=new Map();
+for(const name of names)nameCounts.set(name,1+(nameCounts.get(name)||0));
+for(const [key,name] of accounts){
+  const label=nameCounts.get(name)===1?name:name+" · "+key;
+  accounts.set(key,label);
+  $("account").add(new Option(label,key));
+}
+const title=names.length===1?names[0]:(audit?"归档核对":"归档任务");
+set("name",title);document.title=title+" · wxarch";
+const labels={audit:"本地核对",plan:"任务预览",running:"运行快照",paused:"已暂停",finished:"本轮结束"};
+set("phase",labels[mode]);$("phase").className=mode==="paused"?"wait":live&&mode!=="finished"?"active":"good";
+set("updated",updated+" · 北京时间");
+$("refresh").hidden=mode!=="running";$("refresh").onclick=()=>location.reload();
+const dates=rows.map(r=>r.published.slice(0,10)).filter(Boolean).sort();
+const span=dates.length?dates[0]+(dates.at(-1)!==dates[0]?" 至 "+dates.at(-1):""):"日期未知";
+set("intro",[number(rows.length)+" 篇"+(names.length>1?" · "+names.length+" 组":""),span,
+  dates.length!==rows.length?"日期未知 "+(rows.length-dates.length)+" 篇":"",
+  info.limit!=null?"每号上限 "+info.limit+" 篇":""].filter(Boolean).join("　/　"));
+if(!audit)set("bodyLabel","本轮已归档");
+const notice=[];
+const reasons={blocked:"页面要求验证",database:"数据库登记失败",too_many_failures:"连续失败",interrupted:"执行异常",cancelled:"手动停止"};
+if(mode==="paused")notice.push("任务已暂停（"+(reasons[info.reason]||"未完成")+"）。先检查终端提示，再通过选单预览剩余文章。");
+if(info.coverage){
+  const c=info.coverage;
+  set("intro",$("intro").textContent+"　/　对照命中 "+c.present+" 篇 · 未匹配 "+c.missing+" 篇");
+  if(c.missing)notice.push("对照清单里有 "+c.missing+" 篇在本地未匹配。可筛选“未匹配”并导出核对。");
+}
+if(mode==="running")notice.push("这是运行中的本地快照。刷新页面可查看最新保存的进度。");
+if(mode==="plan")notice.push("仅预览，尚未启动下载。核对范围后可保存选单。");
+if(rows.some(r=>r.result==="unindexed"))notice.push("有文件已写入但未成功登记，请先检查本地数据库和文件。");
+const noteLabels={partial_pages:"来源含分页片段，请核对范围",reference_skipped:"对照清单异常",date_unknown:"因日期未知排除",absent:"选单未匹配",invalid_rows:"标识缺失或冲突",unrecognized_html:"未识别 HTML",unrecognized_md:"未识别 Markdown",invalid_segments:"分段异常",body_conflicts:"正文冲突",too_large:"文件过大",unsafe_path:"路径异常"};
+for(const [k,label] of Object.entries(noteLabels)){
+  const value=(info.excluded?.[k]||0)+(info.notes?.[k]||0);
+  if(value)notice.push(label+" "+value+" 条。");
+}
+if(notice.length){set("notice",notice.join(" "));$("notice").hidden=false}
+set("scopeNote",(audit?"已按本地可读文字核对。图片、音视频或仅保留其他格式的文章均可单独查看。":"本轮归档统计以文件已保存且数据库登记成功为准。HTML 大小按解码后的 UTF-8 文本估算，耗时包含本篇的处理及写入。")+
+  " 资料范围内有 "+info.loaded+" 条记录，符合条件的有 "+info.matched+" 条。报告只反映本轮选入的文章，不能证明全历史覆盖。");
+if(info.coverage)set("scopeNote",$("scopeNote").textContent+" 按对照清单逐篇匹配文章标识。本地共有 "+info.coverage.local+" 篇，其中 "+info.coverage.outside+" 篇在对照清单之外。未匹配项只展示参考信息。");
+const badges={absent:["本地未匹配","bad"],ready:["可读","good"],done:["已归档","good"],warn:["已归档，需核对","wait"],queued:["待处理","active"],
+  retry:["待重试","wait"],failed:["失败","bad"],skipped:["非图文","wait"],blocked:["暂停处理","wait"],
+  deleted:["不可访问",""],check:["待核对","wait"],other:["仅其他格式",""],unindexed:["登记失败","bad"]};
+const linkNames={long:"长链",short:"短链",partial:"标识链接",none:"缺失"};
+const columns=[["文章标题",""],["发布日期","date"],["链接","link"],[audit?"正文状态":"处理结果","status"],["阅读","num"],["点赞","num"]];
+if(live)columns.push(["HTML / 耗时","detail"]);
+for(const [name,cls] of columns)$("columns").append(node("th",name,cls));
+const tabs=[
+  ["all","全部",()=>true],
+  ["review",audit?"需核对":"需处理",audit?r=>!saved(r):problem],
+  ["absent","未匹配",r=>r.result==="absent"],
+  ["waiting","待处理",waiting],
+  ["retry","失败项",r=>["retry","failed"].includes(r.result)],
+  ["saved",audit?"可读":"已归档",saved],
+  ["link","缺链接",r=>!r.url],
+  ["unknown","日期未知",r=>!r.published],
+  ["word","缺同名 Word",r=>r.noWord],
+  ["read","缺阅读",r=>!r.read],
+  ["like","缺点赞",r=>!r.like]
+].filter(([key,,fn])=>["all","review","saved"].includes(key)||rows.some(fn));
+let active="all",filtered=[],page=1;
+const pageSize=25;
+const percentages=(key,n,total)=>{
+  const pct=total?n*100/total:0;
+  $(key+"Bar").style.width=pct+"%";
+  if($(key+"Pct")){
+    set(key+"Pct",total?(pct===100||pct===0?pct+"%":pct<0.1?"<0.1%":pct>99.9?">99.9%":pct.toFixed(1)+"%"):"—");
+    set(key+"Total","/ "+number(total)+" 篇");
+  }
+};
+function summary(list){
+  const count=fn=>list.filter(fn).length;
+  const valid=count(r=>r.url),body=count(saved),reads=count(r=>r.read),likes=count(r=>r.like),total=list.length;
+  set("links",number(valid));set("bodies",number(body));
+  set("reads",reads?number(reads):"—");set("likes",likes?number(likes):"—");
+  for(const [key,n] of [["link",valid],["body",body],["read",reads],["like",likes]])percentages(key,n,total);
+  const links=["long","short","partial","none"].map(k=>[linkNames[k],count(r=>r.link===k)]).filter(([,n])=>n);
+  set("linkNote",links.map(([name,n])=>name+" "+number(n)).join(" · ")||"暂无链接");
+  const check=audit?total-body:count(problem);
+  set("bodyNote",audit?"需核对 "+number(check)+" 篇":"待处理 "+number(count(waiting))+" 篇 · 需核对 "+number(check)+" 篇");
+  set("metricNote",!reads&&!likes?"暂无记录，未按 0 计入": "两项都有 "+number(count(r=>r.read&&r.like))+" 篇 · 缺一项或两项 "+number(count(r=>!r.read||!r.like))+" 篇");
+}
+function accountOf(text){
+  try{
+    const u=new URL(text.replace(/&amp;/g,"&"));
+    if(!["http:","https:"].includes(u.protocol)||u.host!=="mp.weixin.qq.com"||u.username||u.password)return null;
+    const path=u.pathname.replace(/\/$/,"");
+    if(path==="/s"){
+      const params=u.searchParams;
+      for(const k of ["__biz","mid","idx"])if(new Set(params.getAll(k)).size>1)return null;
+      if(!/^\d{1,24}$/.test(params.get("mid"))||!/^\d{1,3}$/.test(params.get("idx")||"1"))return null;
+      const biz=params.get("__biz")?.replaceAll(" ","+");
+      return biz&&accounts.has(biz)&&biz!==unknown?biz:null;
+    }
+    if(!/^\/s\/[A-Za-z0-9_-]+$/.test(path))return null;
+    const matches=new Set(rows.filter(r=>r.url==="https://mp.weixin.qq.com"+path&&r.biz).map(r=>r.biz));
+    return matches.size===1?[...matches][0]:null;
+  }catch{return null}
+}
+function update(){
+  const msg=[];
+  const q=$("q").value.trim().toLowerCase(),account=$("account").value,range=$("range").value;
+  let list=rows.filter(r=>!account||(r.biz||unknown)===account);
+  if(/^https?:\/\//.test(q)){
+    const biz=accountOf($("q").value.trim());
+    list=list.filter(r=>biz&&r.biz===biz);
+    msg.push(biz?"已按文章定位到 "+accounts.get(biz)+"。":"这份报告无法唯一确定链接所属公众号。");
+  }else if(q){
+    const terms=q.split(/\s+/);
+    list=list.filter(r=>{const s=[r.title,r.author,r.account,r.biz].join(" ").toLowerCase();return terms.every(k=>s.includes(k))});
+  }
+  $("dates").hidden=range!=="date";$("count").hidden=range!=="count";
+  if(range!=="all"){
+    const omitted=list.filter(r=>!r.published||(range==="count"&&!r.biz)).length;
+    if(omitted)msg.push("日期或账号不明，已排除 "+omitted+" 篇。");
+    list=list.filter(r=>r.published&&(range!=="count"||r.biz));
+    if(range==="date"){
+      const a=$("since").value,b=$("until").value;
+      if(a&&b&&a>b)msg.push("起始日期不能晚于截止日期。");
+      list=list.filter(r=>(!a||r.published.slice(0,10)>=a)&&(!b||r.published.slice(0,10)<=b));
+    }else{
+      const n=Number($("n").value),counts=new Map();
+      if(!Number.isSafeInteger(n)||n<1){msg.push("篇数需为正整数。");list=[]}
+      else list=list.sort(cmp).filter(r=>{
+        const cnt=(counts.get(r.biz)||0)+1;counts.set(r.biz,cnt);return cnt<=n;
+      });
+    }
+  }
+  summary(list);
+  $("filters").replaceChildren();
+  for(const [key,title,fn] of tabs){
+    const subset=list.filter(fn);
+    const btn=node("button",title);btn.dataset.filter=key;btn.append(node("b",number(subset.length)));
+    btn.setAttribute("aria-pressed",key===active);
+    btn.onclick=()=>{active=key;update();$("filters").querySelector('[aria-pressed="true"]').focus({preventScroll:true})};
+    $("filters").append(btn);
+    if(key===active)filtered=subset;
+  }
+  set("hits","共 "+number(filtered.length)+" 篇");$("csv").disabled=!filtered.length;
+  $("pick").disabled=!filtered.length||filtered.some(r=>!r.id);
+  if(filtered.length&&$("pick").disabled)msg.push("存在无法核实的文章标识，请用 CSV 核对。");
+  $("message").hidden=!msg.length;set("message",msg.join(" "));
+  page=1;render();
+}
+const size=r=>r.size==null?"—":number(Math.round(r.size/102.4)/10)+" KB";
+function render(){
+  const pages=Math.max(1,Math.ceil(filtered.length/pageSize)),start=(page-1)*pageSize;
+  const items=filtered.slice(start,start+pageSize);
+  $("records").replaceChildren();
+  for(const r of items){
+    const tr=node("tr","");
+    const td=()=>{const [label,cls]=columns[tr.children.length],cell=node("td","",cls);cell.dataset.name=label;tr.append(cell);return cell};
+    const first=td(),title=node(r.url?"a":"span",r.title||"无标题","article-title");
+    if(r.url){title.href=r.url;title.target="_blank";title.rel="noreferrer noopener";title.title="打开原文"}
+    first.append(title);
+    const meta=[accounts.size>1?accounts.get(r.biz||unknown):"",r.author,r.chars!=null?number(r.chars)+" 字符":"",r.noWord?"缺同名 Word":""].filter(Boolean);
+    if(meta.length)first.append(node("div",meta.join(" · "),"meta"));
+    td().append(node("span",r.published.slice(0,10)||"未知",r.published?"":"dim"));
+    td().append(node("span",linkNames[r.link],r.url?"":"dim"));
+    const result=td(),[label,cls]=badges[r.result];
+    result.append(node("span",r.result==="check"?r.detail:label,"badge "+cls));
+    if(r.time)result.append(node("div",r.time,"meta"));
+    for(const value of [r.read,r.like])td().append(node("span",value||"—",value?"":"dim"));
+    if(live){const last=td();last.append(node("span",size(r)));if(r.seconds!=null)last.append(node("div",r.seconds.toFixed(2)+" 秒","meta"))}
+    $("records").append(tr);
+  }
+  $("empty").hidden=items.length>0;
+  set("pos",items.length?number(start+1)+" – "+number(start+items.length)+" / "+number(filtered.length)+" 篇":"没有匹配项");
+  set("page",page+" / "+pages);$("prev").disabled=page===1;$("next").disabled=page>=pages;
+}
+function download(filename,content,type){
+  const link=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([content],{type}));
+  link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+$("pick").onclick=()=>download("wxarch-选单-"+filtered.length+".json",
+  JSON.stringify({format:"wxarch.selection.v1",ids:filtered.map(r=>r.id)}),"application/json");
+$("csv").onclick=()=>{
+  const cell=value=>{
+    let v=String(value??"");
+    if(/^\s*[=+\-@＝＋－＠]/.test(v))v="'"+v;
+    return '"'+v.replaceAll('"','""')+'"';
+  };
+  const output=[["公众号","biz","标题","作者","发布时间","原文链接","链接类型","核对结果","阅读量","点赞","正文字符数","缺同名Word","HTML 字节估算","耗时秒","处理时间","文章标识"]];
+  for(const r of filtered)output.push([r.account||r.biz,r.biz,r.title,r.author,r.published,r.url,linkNames[r.link],
+    r.result==="check"?r.detail:badges[r.result][0],r.read,r.like,r.chars,r.noWord?"是":"",r.size,r.seconds,r.time,r.id]);
+  download("wxarch-核对-"+filtered.length+".csv","\ufeff"+output.map(line=>line.map(cell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
+};
+for(const id of ["account","range","q","since","until","n"])$(id).addEventListener("input",update);
+$("reset").onclick=()=>{
+  for(const id of ["q","account","since","until"])$(id).value="";
+  $("range").value="all";$("n").value=20;active="all";update();
+};
+for(const [id,delta] of [["prev",-1],["next",1]])$(id).onclick=()=>{
+  page+=delta;render();$("filters").scrollIntoView({block:"start"});
+};
+update();
+</script>
+</body>
+</html>

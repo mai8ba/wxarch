@@ -141,42 +141,8 @@ def _opts_from_args(args) -> ArchiveOptions:
 
 
 def _cmd_fetch(args) -> int:
-    from .library import date_windows
-    ranges = date_windows(args.ranges)
-    if args.limit is not None and args.limit < 0:
-        raise RuntimeError("--limit 不能为负数")
-    if args.workers < 1 or min(args.pause_every,args.pause_seconds,args.delay) < 0:
-        raise RuntimeError("并发至少为 1，延时及暂停参数需非负。")
-    accounts = db.list_accounts()
-    known = {a["biz"]:a for a in accounts}
-    queue = list(known) if args.all_accounts else list(dict.fromkeys(args.biz or list(known)[:1]))
-    if not queue:
-        raise RuntimeError("当前资料库没有公众号，请先导入链接清单。")
-    unknown = [b for b in queue if b not in known]
-    if unknown:
-        raise RuntimeError("找不到指定账号，请用 status 核对 biz。")
-    if ranges:
-        print("按北京时间筛选，未标明发布日期的链接不进入本轮。")
-    for i,biz in enumerate(queue,1):
-        eligible = db.articles_to_fetch(biz, None, args.retry_failed)
-        prefix = f"[{i}/{len(queue)}] {known[biz]['name'] or biz}"
-        if not ranges:
-            plan = eligible
-        else:
-            plan = db.articles_to_fetch(biz, None, args.retry_failed, ranges)
-            prefix += f"　日期未知 {sum(not a.get('publish_ts') for a in eligible)}"
-        print(f"{prefix}　待处理 {len(eligible)}，本次计划 {len(plan[:args.limit])} 篇")
-        if args.plan or not plan:
-            continue
-        stats = pipeline.fetch_articles(
-            biz=biz, limit=args.limit, delay=args.delay, pause_every=args.pause_every,
-            pause_seconds=args.pause_seconds, opts=_opts_from_args(args), retry_failed=args.retry_failed,
-            workers=args.workers, ranges=ranges)
-        print(f"本次结果：完成 {stats['done']}，不可访问 {stats['deleted']}，跳过 {stats['skipped']}，失败 {stats['failed']}")
-        if stats["blocked"] or stats["stopped"]:
-            print("队列已暂停，剩余公众号未启动。")
-            return 2
-    return 0
+    from .tasks import run_fetch
+    return run_fetch(args, _opts_from_args(args))
 
 
 def _cmd_fetch_url(args) -> int:
@@ -312,6 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("fetch", help="下载 status=new 的文章并导出 HTML/Markdown（可中断续抓）")
     scope = sp.add_mutually_exclusive_group()
     scope.add_argument("--biz", action="append", help="已入库的账号，可重复，按指定顺序执行")
+    scope.add_argument("--from-article", help="从文章链接选择一个已入库公众号，不联网解析")
     scope.add_argument("--all-accounts", action="store_true",help="依次处理所有已入库的账号")
     sp.add_argument("--range", dest="ranges", action="append", help="已知发布日期区间 YYYY-MM-DD:YYYY-MM-DD，可重复")
     sp.add_argument("--plan",action="store_true",help="仅预览已有清单的任务范围，不发起下载")
@@ -326,7 +293,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--docx-only", action="store_true", help="纯 Word：每篇只写一个平铺的 .docx（图片内嵌，需 pandoc 或 pip install pypandoc-binary）")
     sp.add_argument("--workers", type=int, default=1, help="并发抓取线程数，默认 1；网络好可试 2~4")
     sp.add_argument("--no-raw", action="store_true", help="不保存 raw.html 原始页面")
-    sp.add_argument("--retry-failed", action="store_true", help="把之前 failed 的文章也重新排队")
+    from .tasks import report_options
+    report_options(sp)
+    sp.add_argument("--selection", type=Path, help="只处理本地库与选单 JSON 的交集，未指定公众号时按选单跨号匹配")
+    retry = sp.add_mutually_exclusive_group()
+    retry.add_argument("--retry-failed", action="store_true", help="把之前 failed 的文章也重新排队")
+    retry.add_argument("--failed-only", action="store_true", help="只处理 failed，保留未开始的文章")
     sp.set_defaults(func=_cmd_fetch)
 
     sp = sub.add_parser("import", help="导入文章清单（TXT / JSON / CSV / TSV / XLSX / JSONL / 旧下载记录）")
@@ -351,7 +323,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("status", help="查看已入库的公众号与文章进度")
     sp.add_argument("--biz", default=None)
     sp.set_defaults(func=_cmd_status)
-    from . import reports, metrics
+    from . import guide, reports, metrics
+    sp = sub.add_parser("guide", help="打开本地归档核对窗口，不联网或补采")
+    sp.add_argument("source", nargs="?", help="可选的本地文件或目录")
+    sp.set_defaults(func=guide.show)
     reports.register(sub)
     metrics.register(sub)
     return p

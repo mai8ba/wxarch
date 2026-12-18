@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import config
-from .urls import clean_url
+from .urls import clean_url, parse_article_url
 
 CST = timezone(timedelta(hours=8))
 MAX_MD = 8 * 1024 * 1024
@@ -51,6 +51,7 @@ ALIASES = {
 KINDS = {"exact":"精确", "lower":"下界", "approx":"约数", "missing":"未采集", "unknown":"待核"}
 STATES = {"ready":"可读", "empty":"空正文", "missing":"无正文", "other":"仅其他格式",
           "too_large":"正文过大", "unavailable":"读取异常", "mismatch":"标识冲突",
+          "stale":"旧版正文待核", "ambiguous":"存在多份候选",
           "images":"仅图片待核","media":"音视频待核","share":"分享页待核"}
 
 
@@ -124,6 +125,22 @@ def safe_url(url):
         return ""
 
 
+def article_account(url, rows):
+    """长链按账号标识匹配，短链只接受本地已知且唯一的归属。"""
+    clean = safe_url(url)
+    if not clean:
+        raise RuntimeError("请提供 mp.weixin.qq.com 的文章链接。")
+    ref = parse_article_url(clean)
+    if ref:
+        if not any(r.get("biz") == ref.biz for r in rows):
+            raise RuntimeError("该公众号不在当前清单中。请提供该号的文章清单或归档。")
+        return ref.biz
+    matches = {r["biz"] for r in rows if r.get("biz") and safe_url(r.get("url")) == clean}
+    if len(matches) != 1:
+        raise RuntimeError("本地无法唯一确定短链接所属公众号，请使用带账号标识的文章长链接或指定 --biz。")
+    return matches.pop()
+
+
 def identity(row):
     b, m, i = (string(row.get(key)) for key in ("biz","mid","idx"))
     if b and m and i:
@@ -132,6 +149,10 @@ def identity(row):
 
 
 def from_table(raw):
+    # 支持手动保存的 V10 单篇或分页正文 JSON。文章和正文状态独立处理。
+    nested = isinstance(raw.get("article"), dict)
+    if nested:
+        raw = dict(raw["article"], content=raw.get("content"))
     lower = {string(k).lower():v for k, v in raw.items() if k is not None}
     def field(key):
         for k in [key, LABELS.get(key, key), *ALIASES.get(key, [])]:
@@ -145,10 +166,24 @@ def from_table(raw):
     if row["idx"] in {"未知","头条","次条","首条","其他"}:
         row["idx"]="1" if row["idx"] in {"头条","首条"} else ""
     row["url"] = safe_url(row["url"])
-    if not row["body"] and isinstance(raw.get("content"),dict):
+    if isinstance(raw.get("content"), dict):
         content = raw["content"]
-        if content.get("status") == "ready" and isinstance(content.get("markdown"),str):
-            row["body"] = clean_text(content["markdown"])
+        state = content.get("status")
+        if state == "ready":
+            text = content.get("body", content.get("markdown"))
+            if content.get("format", "markdown") != "markdown":
+                row["body"], row["body_state"] = "", "other"
+            elif isinstance(text, str):
+                row["body"] = clean_text(text)
+                if not row["body"]:
+                    row["body_state"] = "empty"
+            elif nested:
+                row["body"], row["body_state"] = "", "unavailable"
+        elif isinstance(state, str) and state in ("empty", "missing", "too_large", "stale", "ambiguous", "unavailable"):
+            # 过期缓存、候选不唯一等情况均不混入可读正文或全文导出。
+            row["body"], row["body_state"] = "", state
+        elif nested:
+            row["body"], row["body_state"] = "", "unavailable"
     row["published"] = parse_date(row["published"])
     row["status"] = row["status"] or "listed"
     if row["url"]:
@@ -158,6 +193,11 @@ def from_table(raw):
                 if row[key] and row[key] != value:
                     raise ValueError("文章标识与链接不一致")
                 row[key] = value
+    if not identity(row) and row["biz"] and field("id") and (
+            nested or "pdate" in lower or "readingdatastatus" in lower):
+        # 供应方 id 不能作为微信 mid。仅在同一来源范围内确定本地选单身份。
+        token = (row["biz"] + "\0" + field("id")).encode("utf-8")
+        row["source_id"] = "wcplus:" + hashlib.sha256(token).hexdigest()
     if not identity(row):
         raise ValueError("缺少文章链接或完整标识")
     row["source_id"] = identity(row)
@@ -227,7 +267,7 @@ def _xlsx_join(wb):
         yield entry
 
 
-def read_table(path):
+def read_table(path, notes=None):
     """读取表格与可识别的分段正文，不求值公式，不执行宏。"""
     path = Path(path)
     if not path.is_file() or path.stat().st_size > MAX_TABLE:
@@ -270,8 +310,12 @@ def read_table(path):
             for url,meta in data["articles"].items():
                 yield dict(meta if isinstance(meta,dict) else {}, url=url)
             return
-        if isinstance(data,dict):
-            data = data.get("items",data.get("articles",data.get("data",[data])))
+        if isinstance(data, dict):
+            if notes is not None and "items" in data and (
+                    data.get("hasMore") is True or data.get("offset") not in (None, 0, "0")
+                    or data.get("page") not in (None, 0, 1, "0", "1")):
+                notes["partial_pages"] += 1
+            data = data.get("items", data.get("articles", data.get("data", [data])))
         if not isinstance(data,list):
             raise RuntimeError("未识别的 JSON 清单结构")
         for item in data:
@@ -436,7 +480,7 @@ def _sources(files, notes):
         if path.is_dir() or path.suffix.lower() in {".md",".zip",".html",".htm"}:
             yield from _archive_source(path, notes)
         else:
-            for raw in read_table(path):
+            for raw in read_table(path, notes):
                 if not isinstance(raw,dict):
                     notes["invalid_rows"] += 1
                     continue
@@ -519,6 +563,29 @@ def collect(files, metrics=None):
         r["chars"] = len(r["body"]) if r["body_state"] in ("ready","empty") else None
         r["position"] = ("头条" if int(r["idx"])==1 else "次条") if re.fullmatch(r"[1-9][0-9]{0,2}",r["idx"]) else "未知"
     return list(by_id.values()),dict(notes)
+
+
+def reconcile(local, expected):
+    """按文章标识做左连接，参考清单仅决定范围和缺项的基本信息。"""
+    by_id = {r["source_id"]: r for r in local}
+    result = []
+    for entry in expected:
+        key = entry["source_id"]
+        if key in by_id:
+            row = dict(by_id.pop(key))
+            for field in ("title", "account", "author", "published"):
+                if not row.get(field):
+                    row[field] = entry.get(field, "")
+        else:
+            # 对照清单可能含有整篇正文和指标，不能借此掩盖本地缺失。
+            row = {k: "" for k in LABELS}
+            for field in ("biz", "mid", "idx", "source_id", "url", "title", "account",
+                          "author", "published", "position"):
+                row[field] = entry.get(field, "")
+            row.update(status="not_matched", _unmatched=True, body_state="missing", body="", chars=None,
+                       read_kind="missing", _value=None)
+        result.append(row)
+    return result, len(by_id)
 
 
 def date_windows(ranges):

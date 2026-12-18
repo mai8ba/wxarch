@@ -16,8 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
-from .library import (CST, KINDS, LABELS, STATES, collect, fingerprint, metric, public_row,
-                      select, summarize)
+from .library import (CST, KINDS, LABELS, STATES, article_account, collect, fingerprint, metric, public_row,
+                      reconcile, select, summarize)
 
 
 def cell(value):
@@ -328,6 +328,8 @@ def validate(args):
         raise RuntimeError("正文长度需为非负整数")
     if args.min_chars is not None and args.max_chars is not None and args.min_chars>args.max_chars:
         raise RuntimeError("--min-chars 不能大于 --max-chars")
+    if args.cmd == "audit" and args.overwrite_report and not args.report:
+        raise RuntimeError("--overwrite-report 只能与 --report 一起使用。")
     if args.cmd != "export":
         return
     ext = args.out.suffix.lower()
@@ -358,10 +360,12 @@ def validate(args):
 
 
 def display(summary):
-    print(f"本地 {summary['loaded']} 条，符合条件 {summary['matched']} 条，本次 {summary['total']} 条。"
+    origin = "对照清单" if "coverage" in summary else "本地"
+    print(f"{origin} {summary['loaded']} 条，符合条件 {summary['matched']} 条，本次 {summary['total']} 条。"
           f"可读文字 {summary['body'].get('ready',0)} 篇，日期未知 {summary['unknown_date']} 条，"
           f"同名 {summary['same_title_groups']} 组。")
-    labels = {"date_unknown":"无日期未纳入","read_uncertain":"阅读量待核或缺失",
+    labels = {"partial_pages":"来源含分页片段，请核对覆盖范围","reference_skipped":"对照清单异常","reference_duplicates":"对照清单重复",
+              "date_unknown":"无日期未纳入","read_uncertain":"阅读量待核或缺失",
               "read_not_above":"阅读量未过线","body_unreadable":"无可检索正文",
               "duplicates":"同一标识合并","invalid_rows":"缺少或冲突的标识","metric_invalid":"指标行无有效标识",
               "metric_unmatched":"指标未匹配","metric_empty":"指标为空","metric_duplicates":"指标重号待核",
@@ -375,10 +379,7 @@ def display(summary):
             print("，".join(f"{labels.get(n,n)} {v}" for n,v in summary[k].items()))
 
 
-def from_selection(path,rows,notes):
-    """用离线页保存的选单交叉筛选，换来源时明确告知未收录的标识。"""
-    if not path:
-        return rows
+def selection_keys(path):
     if path.stat().st_size>16*1024*1024:
         raise RuntimeError("选单不能超过 16 MiB。")
     data=json.loads(path.read_text(encoding="utf-8-sig"))
@@ -386,7 +387,14 @@ def from_selection(path,rows,notes):
             or not isinstance(data.get("ids"),list) or not data["ids"]
             or any(not isinstance(k,str) or not k.strip() for k in data["ids"])):
         raise RuntimeError("请使用离线资料库的“保存选单”生成的 JSON 文件。")
-    keys=set(data["ids"])
+    return set(data["ids"])
+
+
+def from_selection(path,rows,notes):
+    """用离线页保存的选单交叉筛选，换来源时明确告知未收录的标识。"""
+    if not path:
+        return rows
+    keys = selection_keys(path)
     result=[row for row in rows if row["source_id"] in keys]
     notes["selected"]=len(result)
     if len(result)<len(keys):
@@ -398,6 +406,20 @@ def run(args):
     try:
         validate(args)
         rows,notes = collect(args.source,args.metrics)
+        coverage = None
+        if args.cmd == "audit" and args.expected:
+            reference, ref_notes = collect([args.expected])
+            if not reference:
+                raise RuntimeError("对照清单为空，请核对 --expected 文件。")
+            coverage = dict(local=len(rows), reference=len(reference))
+            rows, coverage["outside"] = reconcile(rows, reference)
+            notes["reference_skipped"] = sum(n for k, n in ref_notes.items() if k != "duplicates")
+            if ref_notes.get("duplicates"):
+                notes["reference_duplicates"] = ref_notes["duplicates"]
+            if not notes["reference_skipped"]:
+                del notes["reference_skipped"]
+        if args.from_article is not None:
+            args.biz = [article_account(args.from_article, rows)]
         picked,excluded = select(from_selection(args.selection,rows,notes),args)
         changes, checkpoint = diff(picked,args) if args.cmd=="export" else (picked,None)
         result = changes[:args.limit]
@@ -416,6 +438,16 @@ def run(args):
                 print("提示：本次合集只有条目信息，没有可用正文。")
             return 0
         if args.cmd == "audit":
+            if coverage is not None:
+                missing = sum(bool(r.get("_unmatched")) for r in result)
+                info["coverage"] = dict(coverage, present=len(result) - missing, missing=missing)
+            if args.report:
+                from .tasks import TaskReport
+                report = TaskReport(args.report, result, "audit", info, args.overwrite_report,
+                                    [*args.source, args.metrics, args.selection, args.expected])
+                report.save()
+                if not args.json:
+                    print("已保存核对报告", args.report)
             group = {}
             for row in result:
                 group.setdefault(row["biz"] or "（未识别）",[]).append(row)
@@ -424,12 +456,20 @@ def run(args):
                 print(json.dumps(dict(summary=info,accounts=accounts),ensure_ascii=False))
             else:
                 display(info)
+                if coverage is not None:
+                    print(f"对照清单共 {coverage['reference']} 篇，本次 {len(result)} 篇中，"
+                          f"本地匹配 {len(result)-missing} 篇，未匹配 {missing} 篇。"
+                          f"全部本地资料另有 {coverage['outside']} 篇在对照范围外。")
                 for item in accounts:
                     print(f"{item['account'] or item['biz']}　{item['first'] or '日期未知'} 至 {item['last'] or '日期未知'}　"
                           f"清单 {item['total']} 条，状态完成但无法读取正文 {item['done_unreadable']} 条")
                 print("正文　"+"，".join(f"{STATES[k]} {n}" for k,n in info["body"].items()))
                 print("阅读　"+"，".join(f"{KINDS[k]} {n}" for k,n in info["readings"].items()))
-            return 2 if args.strict and (not result or info["body"].get("ready",0)!=len(result) or any(notes.get(k) for k in ("invalid_rows","unrecognized_md","unrecognized_html","too_large","body_conflicts","unsafe_path","invalid_segments","absent"))) else 0
+            problems = ("invalid_rows", "unrecognized_md", "unrecognized_html", "too_large",
+                        "body_conflicts", "unsafe_path", "invalid_segments", "absent", "reference_skipped")
+            incomplete = (not result or info["body"].get("ready", 0) != len(result)
+                          or any(notes.get(k) for k in problems))
+            return 2 if args.strict and incomplete else 0
         if args.json:
             print(json.dumps({"summary":info,"items":[public_row(r,args.with_body) for r in result]},ensure_ascii=False))
         else:
@@ -458,7 +498,9 @@ def register(sub):
         p.add_argument("--max-chars",type=int,help="正文最多有多少字符，未知不计")
         p.add_argument("--metrics",type=Path,help="已有指标表，按文章标识或链接匹配，只在本次使用")
         p.add_argument("--selection",type=Path,help="载入离线资料库保存的文章选单 JSON，可叠加其他筛选")
-        p.add_argument("--biz",action="append",help="公众号 biz 精确匹配，可重复")
+        scope = p.add_mutually_exclusive_group()
+        scope.add_argument("--biz", action="append", help="公众号 biz 精确匹配，可重复")
+        scope.add_argument("--from-article", help="用一篇文章定位当前资料中同一个公众号，短链接须在清单中有唯一归属")
         p.add_argument("--account",action="append",help="账号名包含，可重复")
         p.add_argument("--author",help="作者包含")
         p.add_argument("--range",dest="ranges",action="append",help="北京时间 YYYY-MM-DD:YYYY-MM-DD，可多段，含两端")
@@ -480,4 +522,7 @@ def register(sub):
             p.add_argument("--checkpoint",type=Path,help="本地增量记录 .json，之后只输出新增或变更的文章")
             p.add_argument("--overwrite",action="store_true",help="确认覆盖同名导出文件")
         elif op=="audit":
+            from .tasks import report_options
+            report_options(p)
+            p.add_argument("--expected", type=Path, help="用已知文章清单逐篇核对本地覆盖，按文章标识匹配")
             p.add_argument("--strict",action="store_true",help="没有结果或存在不完整正文时退出码 2")

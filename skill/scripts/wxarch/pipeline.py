@@ -45,6 +45,8 @@ class ArchiveResult:
     pdf_ok: bool | None = None
     docx_ok: bool | None = None
     warnings: list[str] = field(default_factory=list)
+    indexed: bool = True
+    metadata: dict = field(default_factory=dict)
 
 
 def make_client(timeout: float = 30.0) -> httpx.Client:
@@ -188,7 +190,7 @@ def _publish(acc_dir, stem, ref, ext="", writer=None):
 
 
 def archive_article(client: httpx.Client, html: str, page_url: str = "",
-                    opts: ArchiveOptions | None = None) -> ArchiveResult:
+                    opts: ArchiveOptions | None = None, expected=None) -> ArchiveResult:
     """解析一篇文章并落盘：archive/<公众号>_<biz后缀>/<日期_时间_标题>/。
 
     opts.md_only=True 时改为纯 Markdown 模式：只写 archive/<公众号>_<biz后缀>/<日期_时间_标题>.md，
@@ -203,6 +205,10 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
     if requested and (requested.biz,requested.mid,requested.idx) != (ref.biz,ref.mid,ref.idx):
         raise ArticleError("invalid", "页面与请求的文章标识不一致，未写入归档。")
 
+    if expected and (ref.biz, ref.mid, ref.idx) != expected:
+        raise ArticleError("invalid", "页面与本轮清单的文章标识不一致，未写入归档。")
+    metadata = {"author": parsed.author, "publish_ts": parsed.publish_ts,
+                "read_num": parsed.stats.get("read_num"), "like_num": parsed.stats.get("like_num")}
     db.ensure_account(ref.biz, parsed.account_name or None)
     acc_dir = _ensure_account_dir(ref.biz, parsed.account_name)
 
@@ -219,7 +225,7 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
         rel = md_path.relative_to(config.ROOT).as_posix()
         warn = _mark_done(ref, parsed, link, rel)
         return ArchiveResult(ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel,
-                             warnings=[warn] if warn else [])
+                             warnings=[warn] if warn else [], indexed=not warn, metadata=metadata)
 
     if opts.pdf_only or opts.docx_only:
         # 纯 PDF / 纯 Word：HTML + 图片放到系统临时目录里渲染，只把 <日期_时间_标题>.<ext> 留在公众号目录
@@ -254,7 +260,7 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
             warnings.append(warn)
         return ArchiveResult(ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel,
                              images_ok=len(parsed.images) - len(failed), images_total=len(parsed.images),
-                             warnings=warnings)
+                             warnings=warnings, indexed=not warn, metadata=metadata)
 
     art_dir = _publish(acc_dir,stem,ref)
 
@@ -305,14 +311,14 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
     return ArchiveResult(
         ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel_dir,
         images_ok=len(parsed.images) - len(failed), images_total=len(parsed.images),
-        pdf_ok=pdf_ok, docx_ok=docx_ok, warnings=warnings,
+        pdf_ok=pdf_ok, docx_ok=docx_ok, warnings=warnings, indexed=not warn, metadata=metadata,
     )
 
 
 def fetch_articles(biz: str | None = None, limit: int | None = None, delay: float = 2.5,
                    pause_every: int = 50, pause_seconds: float = 60.0,
                    opts: ArchiveOptions | None = None, retry_failed: bool = False,
-                   workers: int = 1, log=print, ranges=None) -> dict:
+                   workers: int = 1, log=print, ranges=None, planned=None, on_update=None) -> dict:
     """按发布时间倒序抓取 status=new 的文章；遇到风控自动停并保留进度。
 
     workers>1 时多个线程并发抓取（每篇仍各自间隔 delay，遇到 blocked/连续失败立即全体停止）。
@@ -323,7 +329,10 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
         if not accounts:
             raise RuntimeError("还没有任何文章记录：先运行 `wxarch list`，或直接用 `wxarch fetch-url <链接>`")
         biz = accounts[0]["biz"]
-    todo = db.articles_to_fetch(biz, limit=limit, retry_failed=retry_failed, ranges=ranges)
+    todo = planned if planned is not None else db.articles_to_fetch(
+        biz, limit=limit, retry_failed=retry_failed, ranges=ranges)
+    if any(r["biz"] != biz for r in todo):
+        raise RuntimeError("本轮清单包含其他账号，已停止。")
     stats = {"biz": biz, "queued": len(todo), "attempted": 0, "done": 0, "deleted": 0,
              "skipped": 0, "failed": 0, "blocked": False, "stopped": None}
     if not todo:
@@ -352,9 +361,13 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
         db.set_status(biz_, mid_, idx_, "failed", error=exc.message)
         return "failed", f"{short} —— {exc.message}"
 
-    def handle(client: httpx.Client, art: dict) -> tuple[str, str]:
-        url = art.get("url") or canonical_url(ArticleRef(art["biz"], art["mid"], art["idx"], art.get("sn") or ""))
+    def handle(client: httpx.Client, art: dict, details: dict) -> tuple[str, str]:
+        key = art["biz"], art["mid"], art["idx"]
+        url = safe_url(art.get("url") or canonical_url(ArticleRef(*key, art.get("sn") or "")))
         short = (art.get("title") or "")[:26]
+        ref = parse_article_url(url)
+        if not url or (ref and (ref.biz, ref.mid, ref.idx) != key):
+            return _record_error(art, short, ArticleError("invalid", "链接无效或与清单不符，未请求。"))
         html = None
         for attempt in (1, 2):
             try:
@@ -366,7 +379,12 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
                     continue
                 return _record_error(art, short, exc)
         try:
-            res = archive_article(client, html, url, opts=opts)
+            if on_update:
+                details["size"] = len(html.encode("utf-8"))
+            res = archive_article(client, html, url, opts=opts, expected=key)
+            details["result"] = res
+            if not res.indexed:
+                return "unindexed", f"{short} 文件已写入，数据库登记失败，请核对后再继续。"
         except ArticleError as exc:
             return _record_error(art, short, exc)
         except Exception as exc:  # 网络抖动、磁盘错误等
@@ -382,9 +400,10 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
         return "done", f"完成 {short} → {res.dir}（图 {res.images_ok}/{res.images_total}{extra}）"
 
     def worker(wid: int) -> None:
-        client = make_client()
+        client = None
         mine = 0
         try:
+            client = make_client()
             while not stop_event.is_set():
                 try:
                     art = q.get_nowait()
@@ -392,14 +411,21 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
                     break
                 mine += 1
                 if mine > 1 and delay:
-                    time.sleep(delay + random.uniform(0.2, 1.3))
+                    if stop_event.wait(delay + random.uniform(0.2, 1.3)):
+                        break
                 if pause_every and mine > 1 and (mine - 1) % pause_every == 0:
                     log(f"[worker {wid}] 已处理 {mine - 1} 篇，按节奏暂停 {pause_seconds:.0f} 秒防限流…")
-                    time.sleep(pause_seconds)
+                    if stop_event.wait(pause_seconds):
+                        break
                 with lock:
+                    if stop_event.is_set():
+                        break
                     state["started"] += 1
                     idx = state["started"]
-                outcome, msg = handle(client, art)
+                started = time.monotonic()
+                details = {}
+                outcome, msg = handle(client, art, details)
+                elapsed = time.monotonic() - started
                 with lock:
                     stats["attempted"] += 1
                     if outcome == "blocked":
@@ -419,7 +445,13 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
                             except Exception:
                                 pass
                             stats["failed"] += 1
+                            outcome = "failed"
                             log(f"[{idx}/{total}] 跳过（验证页拦截，疑似该篇链接失效）：{msg}")
+                    elif outcome == "unindexed":
+                        stats["failed"] += 1
+                        stats["stopped"] = "database"
+                        stop_event.set()
+                        log(f"[{idx}/{total}] {msg}")
                     elif outcome == "deleted":
                         stats["deleted"] += 1
                         state["consec_fail"] = 0
@@ -441,16 +473,26 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
                         state["consec_fail"] = 0
                         state["consec_blocked"] = 0
                         log(f"[{idx}/{total}] {msg}")
+                    if on_update:
+                        on_update(art, outcome, elapsed, details.get("size"), details.get("result"))
+        except BaseException:
+            stop_event.set()
+            raise
         finally:
-            client.close()
+            if client is not None:
+                client.close()
 
     n = max(1, int(workers or 1))
     if n == 1:
         worker(0)
     else:
-        threads = [threading.Thread(target=worker, args=(i,), name=f"wxarch-w{i}", daemon=True) for i in range(n)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        # 主线程必须收到工作线程的错误，防止报告把异常退出写成正常结束。
+        with ThreadPoolExecutor(max_workers=min(n, total), thread_name_prefix="wxarch") as pool:
+            try:
+                jobs = [pool.submit(worker, i) for i in range(min(n, total))]
+                for job in jobs:
+                    job.result()
+            except BaseException:
+                stop_event.set()
+                raise
     return stats

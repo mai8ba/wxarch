@@ -13,11 +13,12 @@
 | `harvest_mem.py --biz <biz> --out links.txt` | **从微信进程内存提取全量文章链接**（脚本在 scripts/，不在 wxarch 包内） | 见 SKILL.md Step 2 |
 | `harvest_stats_ui.py --biz <biz> --out stats_ui.json [--fill-db]` | **PageDown 翻微信主页 + UIA 采「阅读/赞」并按标题回填 DB**（仅 Windows，需 uiautomation/pyautogui） | 见 SKILL.md Step 2 / Step 4 |
 | `import <file>` | 导入清单及可识别的标题与发布时间，下载需有效微信长链接 | TXT、JSON、JSONL、CSV、TSV、XLSX、旧下载记录 |
-| `audit [关键词]` | 按账号核对清单、正文和阅读数据 | `--source` `--strict` `--json` |
+| `guide [文件或目录]` | 打开本机核对窗口 | Windows 可用 `scripts/wxarch-check.cmd` |
+| `audit [关键词]` | 逐篇核对清单、正文和阅读数据 | `--source` `--from-article` `--expected` `--report` `--strict` `--json` |
 | `search [关键词]` | 本地检索，默认展示 20 条 | `--scope body` `--any-word` `--with-body` `--json` |
 | `export [关键词] -o 文件名` | 导出 CSV、Excel、MD 合集、Word/PDF 文字版、离线 HTML 或 JSONL | `--links-only` `--with-body` `--checkpoint 文件.json` |
 | `metrics stats_ui.json --biz 目标biz` | 预览单个号的标题匹配，跳过重名 | `--json` `--apply` 明确写入 |
-| `fetch` | 批量处理入库链接 | `--plan` `--biz` 可重复或 `--all-accounts` `--range` 可重复 `--limit N` 每号上限 `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
+| `fetch` | 批量处理入库链接 | `--plan` `--report` `--selection` `--from-article` `--failed-only` `--biz` 可重复或 `--all-accounts` `--range` 可重复 `--limit N` 每号上限 `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
 | `status` | 看每个号的文章总数 / 各状态 / 目录 | `--biz` |
 | `list` | 用凭证翻 `getmsg`（仅微信 3.9.x + capture 路线） | `--biz` `--max-pages 5` `--delay 4` `--restart` |
 | `capture` | 本地代理抓 getmsg 凭证（4.2+ 实测无效） | `--once` `--duration` `--no-proxy` `--upstream` |
@@ -25,7 +26,9 @@
 | `proxy on\|off\|status` | Windows 系统代理开关（自动备份/还原） | `--port` |
 | `cert [--install]` | mitmproxy 根证书路径/导入 | |
 
-详见 [本地资料库与导出](library.md)。search、audit、export 不联网，支持重复提供 --source、--biz、--account、--range、--body-state、--status。还可用 --selection、--missing-word、--metrics、--author、--position、--read-gt 和 --sort。Windows 入口为 scripts/wxarch.cmd。Excel 读写依赖 requirements-excel.txt。
+`--from-article` 也适用于 search 和 export。`--failed-only` 只处理失败项，`--retry-failed` 同时包含新文章。使用 `--selection` 时按选单与本地库交集处理，覆盖未显式限制的多个账号。未登记成功的已写文件需先核对，命令返回 2。
+
+详见 [本地资料库与导出](library.md)。search、audit、export 不联网，支持重复提供 --source、--biz、--account、--range、--body-state、--status。还可用 --selection、--missing-word、--metrics、--author、--position、--read-gt 和 --sort。PowerShell 使用 scripts/wxarch.ps1 传递长链接，命令提示符使用 scripts/wxarch.cmd 并为链接加双引号。Excel 读写依赖 requirements-excel.txt。
 
 `audit --strict` 发现正文不完整或无匹配记录时返回 2。下载退出码：0 正常；1 错误；2 触发风控 / 连续失败被暂停（进度已保存，稍后重跑即可）。
 
