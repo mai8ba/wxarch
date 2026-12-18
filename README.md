@@ -2,6 +2,21 @@
 
 给一个公众号文章链接，把文章抓下来存成 **HTML + Markdown**（可选 PDF / Word）的本地归档工具。纯本地运行，数据都落在当前目录。
 
+## 1.1.0 本地资料库
+
+已有微信 HTML、Markdown 归档、ZIP 或文章清单时，可以直接在本机核对、搜索和导出。以下示例在仓库根目录运行，输入和输出分开放置。没有指定 `--source` 时读取当前项目的归档数据库。
+
+~~~powershell
+.\wxarch.cmd audit --source ".\旧文章" --json
+.\wxarch.cmd search "知识库 复盘" --source ".\旧文章" --scope body --limit 10
+.\wxarch.cmd export --source ".\旧文章" --with-body -o ".\结果\文章资料库.html"
+.\wxarch.cmd export --source ".\清单.csv" --read-gt 5000 --links-only -o ".\结果\高阅读文章.csv"
+~~~
+
+打开导出的 HTML 可查正文、查看发文日历、跨页勾选并保存选单。导出清单时区分缺失、精确数、约数和下界。正文没有文字的图片、媒体和分享页可单独核对。使用 `--checkpoint` 可增量导出本地新增或变更的记录。查阅[资料库手册](skill/references/library.md)了解选单、统计口径和批量处理。
+
+Excel 读写需运行 `python -m pip install -r requirements-excel.txt`。Word 文字版可使用 python-docx 或 Pandoc。通过启动脚本从其他目录运行时，数据目录默认跟随调用者，可用 `WXARCH_HOME` 指定。命令行版优先用项目虚拟环境，解释器可通过 `WXARCH_PYTHON` 覆盖。
+
 ## 先读：实测状态与已知限制
 
 | 能力 | 状态 | 说明 |
@@ -92,8 +107,12 @@ macOS 安装：`uv venv .venv --python 3.13 && uv pip install --python .venv/bin
 | `proxy on\|off\|status` | 手动切/还原/查看 Windows 系统代理 | `--port` |
 | `creds set --url <URL>` / `creds list` | 从抓包工具里复制来的 getmsg 请求 URL 导入凭证 / 查看凭证（key 一般 20~30 分钟过期） | |
 | `list` | 用凭证调 `profile_ext?action=getmsg` 翻页，按账号记录 offset 可中断续翻 | `--biz` `--max-pages 5` `--delay 4` `--restart` |
-| `import <file>` | 导入链接清单（纯文本、JSON 列表、`{"articles": {url: {...}}}` 旧记录格式） | |
-| `fetch` | 抓 `status=new` 的文章，导出 HTML/MD，图片本地化 | `--limit` `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--pdf-only` `--docx-only` `--workers N` `--no-raw` `--retry-failed` |
+| `audit` | 按公众号核对清单、发布日期、正文和阅读覆盖 | `--source` `--strict` `--json` |
+| `search [关键词]` | 跨号检索已有文字，默认多个词同时命中 | `--scope body` `--any-word` `--author` `--selection` |
+| `export [关键词] -o 文件` | 输出 CSV、XLSX、MD、HTML、Word、PDF 或 JSONL | `--with-body` `--links-only` `--read-gt` `--checkpoint` |
+| `metrics <文件> --biz 账号标识` | 预览已有阅读与点赞统计的标题匹配，跳过重名 | `--json` `--apply` 明确写入 |
+| `import <file>` | 导入已有文章链接与可识别的标题、日期 | TXT、CSV、TSV、XLSX、JSON、JSONL、旧下载记录 |
+| `fetch` | 处理已入库的待下载文章，可预览每号篇数 | `--plan` `--biz` 可重复或 `--all-accounts` `--range` 可重复 `--limit` 按号 `--delay 2.5` `--pause-every 50` `--pause-seconds 60` `--pdf` `--docx` `--md-only` `--pdf-only` `--docx-only` `--workers N` `--no-raw` `--retry-failed` |
 | `status` | 看每个公众号的文章总数与各状态、列表进度、目录 | `--biz` |
 
 退出码：0 正常；1 错误；2 触发风控/连续失败被暂停（进度已保存，稍后重跑即可）。
@@ -141,7 +160,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
 :: 或逐个跑：python tests\test_urls.py 等
 ```
-当前 58 个用例全部通过（含 macOS 兼容性与数据层迁移用例；默认不联网，CLI 端到端用本机回环 HTTP 服务）；说明见 `tests/README.md`。
+测试使用临时数据库和本机回环 HTTP 服务。Excel 和 Word 测试的可选依赖见[测试说明](tests/README.md)。
 
 ## 环境变量
 
@@ -165,12 +184,16 @@ wxarch/
     convert.py    Markdown / PDF（Edge/Chrome 无头）/ DOCX（pandoc）
     pipeline.py   单篇归档落盘、图片下载、批量 fetch 调度
     importer.py   链接清单导入
+    library.py / local_html.py   只读资料与本地微信页面解析
+    metrics.py    阅读与点赞数据的预览和匹配
+    reports.py / reader.html    检索、核对、文件导出和离线阅读页
     capture.py    mitmproxy addon：截 getmsg 凭证与列表
     proxy.py      Windows 系统代理开关（含备份/还原）
   tests/          回归测试与 fixtures（见 tests/README.md）
   tools/
     harvest_mem.py  从微信进程内存提取文章链接（微信 4.2+ 抓包失效时的替代）
   skill/          WorkBuddy Skill 封装（SKILL.md + references/ + scripts/，与包同源同步）
+  requirements-excel.txt   Excel 读写可选依赖
   requirements.txt / requirements-capture.txt / requirements-word.txt   核心依赖 / 仅 capture 需要的 mitmproxy / 仅 Word 需要的 pypandoc-binary
   data/ archive/  运行期数据（已 gitignore）
 ```

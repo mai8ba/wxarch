@@ -12,8 +12,12 @@
 | `fetch-url <url>` | 单篇归档（不需凭证） | `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` |
 | `harvest_mem.py --biz <biz> --out links.txt` | **从微信进程内存提取全量文章链接**（脚本在 scripts/，不在 wxarch 包内） | 见 SKILL.md Step 2 |
 | `harvest_stats_ui.py --biz <biz> --out stats_ui.json [--fill-db]` | **PageDown 翻微信主页 + UIA 采「阅读/赞」并按标题回填 DB**（仅 Windows，需 uiautomation/pyautogui） | 见 SKILL.md Step 2 / Step 4 |
-| `import <file>` | 导入链接清单（txt / JSON 列表 / 旧工具下载记录） | |
-| `fetch` | 抓 `status=new` 的文章 | `--biz` `--limit N` `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
+| `import <file>` | 导入清单及可识别的标题与发布时间，下载需有效微信长链接 | TXT、JSON、JSONL、CSV、TSV、XLSX、旧下载记录 |
+| `audit [关键词]` | 按账号核对清单、正文和阅读数据 | `--source` `--strict` `--json` |
+| `search [关键词]` | 本地检索，默认展示 20 条 | `--scope body` `--any-word` `--with-body` `--json` |
+| `export [关键词] -o 文件名` | 导出 CSV、Excel、MD 合集、Word/PDF 文字版、离线 HTML 或 JSONL | `--links-only` `--with-body` `--checkpoint 文件.json` |
+| `metrics stats_ui.json --biz 目标biz` | 预览单个号的标题匹配，跳过重名 | `--json` `--apply` 明确写入 |
+| `fetch` | 批量处理入库链接 | `--plan` `--biz` 可重复或 `--all-accounts` `--range` 可重复 `--limit N` 每号上限 `--delay 0.5` `--workers 6` `--pause-every 0` `--pause-seconds 60` `--md-only` `--pdf-only` `--docx-only` `--pdf` `--docx` `--no-raw` `--retry-failed` |
 | `status` | 看每个号的文章总数 / 各状态 / 目录 | `--biz` |
 | `list` | 用凭证翻 `getmsg`（仅微信 3.9.x + capture 路线） | `--biz` `--max-pages 5` `--delay 4` `--restart` |
 | `capture` | 本地代理抓 getmsg 凭证（4.2+ 实测无效） | `--once` `--duration` `--no-proxy` `--upstream` |
@@ -21,7 +25,9 @@
 | `proxy on\|off\|status` | Windows 系统代理开关（自动备份/还原） | `--port` |
 | `cert [--install]` | mitmproxy 根证书路径/导入 | |
 
-退出码：0 正常；1 错误；2 触发风控 / 连续失败被暂停（进度已保存，稍后重跑即可）。
+详见 [本地资料库与导出](library.md)。search、audit、export 不联网，支持重复提供 --source、--biz、--account、--range、--body-state、--status。还可用 --selection、--missing-word、--metrics、--author、--position、--read-gt 和 --sort。Windows 入口为 scripts/wxarch.cmd。Excel 读写依赖 requirements-excel.txt。
+
+`audit --strict` 发现正文不完整或无匹配记录时返回 2。下载退出码：0 正常；1 错误；2 触发风控 / 连续失败被暂停（进度已保存，稍后重跑即可）。
 
 ## 状态含义
 
@@ -66,6 +72,8 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 
 ## 自检（改代码后）
 
-```bash
-python -m unittest discover -s tests -p "test_*.py"     # 58 个用例（含 macOS 兼容性与数据层），默认不联网
-```
+在技能目录运行离线测试，使用临时库，不需要启动微信。
+
+~~~bash
+python -B -X utf8 -m unittest discover -s tests -p "test_*.py"
+~~~

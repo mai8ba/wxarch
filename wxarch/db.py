@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from typing import Iterable
 
@@ -55,6 +56,11 @@ CREATE TABLE IF NOT EXISTS articles (
     ip_location TEXT,
     follower_num INTEGER,
     is_original INTEGER,
+    author TEXT,
+    metrics_at REAL,
+    read_raw TEXT,
+    like_raw TEXT,
+    metric_source TEXT,
     PRIMARY KEY (biz, mid, idx)
 );
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
@@ -70,19 +76,43 @@ INTERACTION_FIELDS = {
 
 
 def _migrate(con: sqlite3.Connection) -> None:
+    wanted = {**INTERACTION_FIELDS, "author":"TEXT", "metrics_at":"REAL",
+              "read_raw":"TEXT","like_raw":"TEXT","metric_source":"TEXT"}
     cols = {r["name"] for r in con.execute("PRAGMA table_info(articles)")}
-    for name, typ in INTERACTION_FIELDS.items():
-        if name not in cols:
-            con.execute(f"ALTER TABLE articles ADD COLUMN {name} {typ}")
+    if wanted.keys() <= cols:
+        return
+    # 旧库可能由多个下载线程同时打开，拿到锁后复查，防止重复加列。
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        cols = {r["name"] for r in con.execute("PRAGMA table_info(articles)")}
+        for name, typ in wanted.items():
+            if name not in cols:
+                con.execute(f"ALTER TABLE articles ADD COLUMN {name} {typ}")
+
+
+_schema_lock = threading.Lock()
 
 
 def connect() -> sqlite3.Connection:
-    con = sqlite3.connect(config.db_path(), timeout=30)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.executescript(SCHEMA)
-    _migrate(con)
-    return con
+    # 仅串行化初始化。首次切换 WAL 时多线程并发会立即触发 SQLITE_BUSY。
+    with _schema_lock:
+        con = sqlite3.connect(config.db_path(), timeout=30)
+        con.row_factory = sqlite3.Row
+        try:
+            for attempt in range(5):
+                try:
+                    con.execute("PRAGMA journal_mode=WAL").fetchone()
+                    break
+                except sqlite3.OperationalError as exc:
+                    if "locked" not in str(exc).lower() or attempt == 4:
+                        raise
+                    time.sleep(.05 * 2**attempt)
+            con.executescript(SCHEMA)
+            _migrate(con)
+            return con
+        except BaseException:
+            con.close()
+            raise
 
 
 def save_creds(biz: str, params: dict[str, str], captured_at: float | None = None) -> None:
@@ -193,6 +223,12 @@ def set_interaction(biz: str, mid: str, idx: str, values: dict) -> None:
     fields = {k: v for k, v in values.items() if k in INTERACTION_FIELDS and v is not None}
     if not fields:
         return
+    for k in ("read_num","like_num"):
+        if k in fields:
+            fields[k.replace("_num","_raw")] = None
+    if "read_num" in fields:
+        fields["metric_source"] = "文章页"
+        fields["metrics_at"] = time.time()
     assignment = ", ".join(f"{k}=?" for k in fields)
     con = connect()
     with con:
@@ -201,6 +237,37 @@ def set_interaction(biz: str, mid: str, idx: str, values: dict) -> None:
             (*fields.values(), biz, mid, idx),
         )
     con.close()
+
+
+def finish_archive(ref, parsed, link: str, rel_path: str) -> None:
+    """原子落库，补全先导入清单后下载正文时缺失的日期、署名及摘要。"""
+    now = time.time()
+    values = {k:v for k,v in parsed.stats.items() if k in INTERACTION_FIELDS and v is not None}
+    for k in ("read_num","like_num"):
+        if k in values:
+            values[k.replace("_num","_raw")] = None
+    if "read_num" in values:
+        values["metric_source"] = "文章页"
+        values["metrics_at"] = now
+    assignments = "".join(f", {k}=?" for k in values)
+    key = (ref.biz,ref.mid,ref.idx)
+    con = connect()
+    try:
+        with con:
+            con.execute("INSERT OR IGNORE INTO articles (biz,mid,idx,sn,url) VALUES (?,?,?,?,?)",
+                        (*key,ref.sn,link))
+            con.execute(
+                "UPDATE articles SET status='done', error=NULL, dir=?, fetched_at=?, "
+                "title=COALESCE(NULLIF(NULLIF(?,''),'无标题'),NULLIF(title,''),'无标题'), "
+                "publish_ts=COALESCE(NULLIF(?,0),publish_ts), author=COALESCE(NULLIF(?,''),author), "
+                "digest=COALESCE(NULLIF(?,''),digest),url=COALESCE(NULLIF(url,''),?)"
+                +assignments+" WHERE biz=? AND mid=? AND idx=?",
+                (rel_path,now,parsed.title,parsed.publish_ts,parsed.author,parsed.digest,link,*values.values(),*key))
+            con.execute("UPDATE accounts SET name=COALESCE(NULLIF(?,''),name),"
+                        "gh_id=COALESCE(NULLIF(?,''),gh_id),updated_at=? WHERE biz=?",
+                        (parsed.account_name,parsed.gh_id,now,ref.biz))
+    finally:
+        con.close()
 
 
 def refresh_urls(items: Iterable[dict]) -> int:
@@ -224,14 +291,18 @@ def refresh_urls(items: Iterable[dict]) -> int:
 
 
 def articles_to_fetch(biz: str | None = None, limit: int | None = None,
-                      retry_failed: bool = False) -> list[dict]:
+                      retry_failed: bool = False, ranges=None) -> list[dict]:
     statuses = ["new"] + (["failed"] if retry_failed else [])
     where = "status IN (%s)" % ",".join("?" * len(statuses))
     args: list = list(statuses)
     if biz:
         where += " AND biz=?"
         args.append(biz)
-    sql = f"SELECT * FROM articles WHERE {where} ORDER BY publish_ts DESC, mid DESC"
+    if ranges:
+        where += " AND publish_ts > 0 AND (" + " OR ".join(
+            "date(publish_ts,'unixepoch','+8 hours') BETWEEN ? AND ?" for _ in ranges) + ")"
+        args.extend(date for span in ranges for date in span)
+    sql = f"SELECT * FROM articles WHERE {where} ORDER BY publish_ts DESC, mid DESC, CAST(idx AS INTEGER)"
     if limit is not None and limit >= 0:
         sql += " LIMIT ?"
         args.append(limit)

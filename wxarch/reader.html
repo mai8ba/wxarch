@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公众号资料库 · 本地快照</title>
+<style>
+:root{--blue:#002FA7;--ink:#11151C;--line:#D7DBE0;--hint:#545B69;--bg:#F7F7F8}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font:15px/1.5 "Helvetica Neue",Helvetica,Arial,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1440px,94vw);margin:auto;padding-bottom:44px}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+button,input,select{font:inherit;color:inherit;min-width:0}button,select,input:not([type=checkbox]){border:1px solid var(--line);border-radius:0;background:#fff;padding:9px 14px}
+button,select,input[type=checkbox]{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover,select:hover{border-color:var(--blue);color:var(--blue)}
+button.blue,button.active{background:var(--blue);color:#fff;border-color:var(--blue)}button.blue:enabled:hover,button.active:enabled:hover{color:#fff;background:var(--ink)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}input[type=checkbox]{width:16px;height:16px;accent-color:var(--blue);margin:0;vertical-align:middle}
+nav,header,.tools,.pager,.bar,.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{padding:18px 0;border-bottom:2px solid var(--ink);justify-content:space-between;font-size:14px}
+nav b{display:flex;gap:10px;align-items:center;font-size:16px}nav span,.sub,.light{color:var(--hint);font-size:13px}
+header{align-items:end;padding:26px 0 22px;justify-content:space-between}
+h1{font-weight:700;font-size:clamp(30px,3.5vw,54px);line-height:1.18;margin:0 0 9px;letter-spacing:-.05em}
+.stats{display:flex;gap:0;align-items:stretch}.stat{padding:0 30px;border-left:1px solid var(--line)}.stat:last-child{padding-right:0}.stat b{display:block;font-size:clamp(35px,4.5vw,62px);letter-spacing:-.045em;line-height:1.12;color:var(--blue)}
+.stat span{font-size:13px;color:var(--hint)}.stat:first-child b{color:var(--ink)}
+.tools{border-top:1px solid var(--line);padding:20px 0 14px;gap:8px}
+.tools input[type=search]{flex:1;min-width:200px}
+.tools select{max-width:230px}.bar{justify-content:space-between;gap:12px;padding:4px 0 16px}
+.bar div,.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar button,.pager button{padding:6px 12px;font-size:14px}
+#note,#feedback{font-size:13px;color:var(--hint);margin:0 0 12px}
+#feedback{color:var(--blue)}#feedback:empty{display:none}
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th,td{text-align:left;padding:14px 10px;border-bottom:1px solid var(--line)}
+th{font-size:13px;font-weight:500;background:var(--bg);border-top:1px solid var(--ink);color:var(--hint);padding-top:10px;padding-bottom:10px}
+tr:has(input:checked){box-shadow:inset 3px 0 var(--blue)}tbody tr:hover{background:var(--bg)}
+th:nth-child(1){width:40px}th:nth-child(2){width:52px}th:nth-child(4){width:151px}th:nth-child(5){width:112px}th:nth-child(6){width:112px}th:nth-child(7){width:66px}
+td{overflow-wrap:anywhere}td:not(:nth-child(3)){font-size:13px}td:nth-child(2){color:var(--hint)}
+button.title{display:block;width:100%;text-align:left;border:0;padding:0;background:none;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.tag{display:inline-block;color:var(--blue);font-size:12px;margin-right:10px}.sub{display:block;margin-top:3px}
+.pager{justify-content:space-between;margin-top:20px;font-size:14px}
+.pager .nav{display:flex;gap:8px;align-items:center}
+dialog{border:0;border-top:6px solid var(--blue);width:min(810px,94vw);max-height:89vh;background:white;padding:26px;color:inherit}
+dialog::backdrop{background:rgba(17,21,28,.5)}.top{justify-content:space-between}.top button{padding:5px 15px}
+#article{font:inherit;font-size:16px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:18px}
+#detail{font-size:14px;color:var(--hint);overflow-wrap:anywhere}dialog h2{line-height:1.4;overflow-wrap:anywhere}#blank{padding:64px 12px;border-bottom:1px solid var(--line)}
+[hidden]{display:none !important}
+@media(max-width:920px){.stat{padding:0 16px}th:nth-child(5),td:nth-child(5){display:none}.tools select{flex:1}.tools input[type=search]{flex-basis:100%}}
+@media(max-width:680px){main{width:92vw}nav{font-size:12px;padding:12px 0}nav b{font-size:14px}nav span{font-size:11px}header{padding:19px 0 14px;gap:18px}.stats{width:100%}.stat{flex:1;padding:0 10px}.stat:first-child{padding-left:0;border:0}.tools{padding-top:12px}.tools>*{font-size:14px;padding:8px!important}.tools select{max-width:none;width:44%;flex-basis:40%}th:nth-child(2),td:nth-child(2),th:nth-child(4),td:nth-child(4),th:nth-child(6),td:nth-child(6){display:none}td,th{padding:13px 6px}th:nth-child(1){width:34px}th:nth-child(7){width:46px}.sub{font-size:12px}.bar button{padding:6px 9px;font-size:13px}dialog{padding:18px}.pager{align-items:flex-start}}
+#limits{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+#limits label{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--hint)}
+#limits input{font:inherit;color:var(--ink);padding:6px}
+#threshold{width:112px}
+#insights{margin:0 0 16px;border-block:1px solid var(--line);font-size:14px}
+#insights summary{padding:12px 0;color:var(--blue);cursor:pointer;font-weight:600}
+#overview{font-weight:400;font-size:13px;color:var(--hint);margin-left:15px;line-height:1.8}
+#scopeNote{margin:0 0 14px}#calendar{display:grid;grid-template-columns:1fr 1.16fr 1fr;gap:28px;padding:0 0 18px}
+#calendar h2{font-size:15px;margin:0;line-height:28px}#calendar button,#calendar select{padding:3px 8px;font-size:13px}
+#calendar .panelhead{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 10px}
+#months button{display:grid;align-items:center;grid-template-columns:40px 1fr 35px;width:100%;text-align:left;border:0;padding:2px 4px;line-height:19px;gap:8px}
+#months button[aria-pressed=true]{background:#eef3ff;color:var(--blue);font-weight:700}
+#months span:last-child{text-align:right}#months i{display:block;height:9px;background:var(--blue)}
+#months button:hover i{background:var(--ink)}
+#monthgrid{display:grid;gap:4px;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+#monthgrid span,#monthgrid button{padding:3px 0;border:0;line-height:18px;font-size:12px;background:#f5f6f8}
+#monthgrid span{color:var(--hint)}#monthgrid span.week{background:white}
+#monthgrid button{background:#dfe8ff;color:#00287c;font-weight:700}
+#monthgrid button.peak{background:var(--blue);color:white}#monthgrid button:hover{background:var(--ink);color:white}
+#monthgrid b{display:block;font-size:11px;line-height:14px;font-weight:500}
+#daynote,#samples{margin:10px 0 0}#rankings{list-style:none;padding:0;margin:8px 0}
+#rankings li{display:flex;gap:9px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line)}
+#rankings li b{white-space:nowrap;color:var(--blue);font-weight:600;text-align:right}
+#rankings li button{border:0;text-align:left;background:none;flex:1;padding:0;overflow-wrap:anywhere}
+#rankings li button:hover{text-decoration:underline}#rankings button span{display:block;font-size:12px;color:var(--hint);margin-top:2px}
+@media(max-width:980px){#calendar{grid-template-columns:1fr 1.35fr}#rankingpanel{grid-column:1/-1}}
+@media(max-width:680px){#overview{display:block;margin:4px 0 0}#calendar{grid-template-columns:1fr;gap:20px}#months{display:grid;grid-template-columns:1fr 1fr;gap:8px}#months button{grid-template-columns:32px 1fr 28px;gap:5px}}
+@media(max-width:680px){.tools select{flex:1 1 32%;width:32%}.tools input[type=search]{flex-basis:100%}.stats b{font-size:32px}#limits{gap:6px}}
+</style></head>
+<body><main>
+<nav><b><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#002FA7" d="M1 1h5v22H1zM8 1h5v22H8zM15 3l5-1 4 20-5 1z"/></svg>公众号资料库</b><span id="date"></span></nav>
+<header><div><h1>文章索引</h1><div class="light" id="range"></div></div>
+<div class="stats"><div class="stat"><b id="total">0</b><span>全部记录</span></div><div class="stat"><b id="result">0</b><span>当前匹配</span></div><div class="stat"><b id="ready">0</b><span>有可读正文</span></div><div class="stat"><b id="chosen">0</b><span>已选文章</span></div></div></header>
+<div class="tools">
+<input type="search" id="q" aria-label="关键词" placeholder="搜索标题、作者或正文，空格分隔多个词">
+<select id="account" aria-label="公众号"><option value="">全部公众号</option></select>
+<select id="filter" aria-label="筛选"><option value="">全部状态</option><option value="ready">有可读正文</option><option value="missing">缺少可读正文</option><option value="dupe">同名文章</option><option value="unknown">阅读量待核</option></select>
+<select id="sort" aria-label="排序"><option value="default">原始顺序</option><option value="new">最新发布</option><option value="old">最早发布</option><option value="read">按阅读量降序</option></select>
+<button id="reset">重置筛选</button>
+</div>
+<div id="limits"><label>开始日期<input type="date" id="begin"></label><label>结束日期<input type="date" id="end"></label><label>阅读量大于<input type="number" id="threshold" min="0" step="1" placeholder="输入下限"></label></div>
+<details id="insights">
+<summary>发文日历与文章表现<span id="overview"></span></summary>
+<p id="scopeNote" class="light">按当前匹配结果统计。日历只计有发布日期的记录，空白日期表示本次资料未收录。点击有文章的日期可筛选清单。</p>
+<div id="calendar">
+<section id="monthpanel"><div class="panelhead"><h2>各月收录篇数</h2><select id="year" aria-label="选择统计年份"></select></div><div id="months"></div></section>
+<section id="daypanel"><div class="panelhead"><h2 id="daytitle">日期分布</h2><button id="resetdates">清除日期</button></div><div id="monthgrid"></div><p class="light" id="daynote"></p></section>
+<section id="rankingpanel"><div class="panelhead"><h2>文章表现</h2><select id="rankby" aria-label="排名依据"><option value="read">精确阅读量</option><option value="like">每千阅读点赞数</option></select></div>
+<div class="light" id="samples"></div><ol id="rankings"></ol><div id="reviewHints"></div></section>
+</div></details>
+<div class="bar"><div><button id="mark">选中全部匹配</button><button id="only" aria-pressed="false">只看已选</button><button id="clear">清空已选</button>
+<button id="save" title="将已选文章的标识保存到电脑">保存选单</button><button id="load" title="从本地选单恢复勾选，保留已经选中的文章">载入选单</button><input id="pick" type="file" accept=".json,application/json" hidden></div>
+<div><button id="download" class="blue">导出匹配链接</button><button id="book" hidden>导出正文合集</button></div></div>
+<p id="note"></p><p id="feedback" role="status" aria-live="polite"></p>
+<table><thead><tr><th><input type="checkbox" id="all" aria-label="勾选当前页"></th><th>序号</th><th>文章标题</th><th>发布时间</th><th>阅读量</th><th>正文</th><th>来源</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="blank" hidden>没有符合条件的记录。可重置筛选，或调整关键词。</div>
+<div class="pager"><div id="pageinfo" role="status" aria-live="polite"></div><div class="nav"><button id="prev">上一页</button><button id="next">下一页</button></div></div>
+<dialog id="preview"><div class="top"><a id="original" target="_blank" rel="noreferrer">查看微信原文</a><button id="close">关闭</button></div><h2 id="headline"></h2><p id="detail"></p><div id="article"></div></dialog>
+</main>
+<script id="dataset" type="application/json">/*__WXARCH_DATA__*/</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("dataset").textContent),rows=data.rows,ids=new Set(),titles=new Map(),accounts=new Map(),pageSize=25;
+let matches=[],current=[],page=0,only=false;
+const text=(t,s)=>{const a=document.createElement(t);a.textContent=s;return a};
+const downloadText=(name,s,type)=>{let a=document.createElement("a"),u=URL.createObjectURL(new Blob([s],{type}));a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+const cell=s=>{s=String(s||"");return '"'+(/^\s*[=+@\-＝＋－＠]/.test(s)?"'":"")+s.replace(/"/g,'""')+'"'};
+const link=(a,r)=>{if(r.url&&/^https:\/\/mp\.weixin\.qq\.com\/s[/?]/.test(r.url)){a.href=r.url;a.target="_blank";a.rel="noreferrer";a.hidden=false}else{a.removeAttribute("href");a.hidden=true}return a};
+for(const r of rows){if(r.title)titles.set(r.title,(titles.get(r.title)||0)+1);if(r.biz)accounts.set(r.biz,r.account||r.biz);r._read=Number.isFinite(r._rank)?r._rank:-1}
+const nameCounts=new Map();for(const n of accounts.values())nameCounts.set(n,(nameCounts.get(n)||0)+1);
+for(const [k,n] of accounts)$("account").add(new Option(n+(nameCounts.get(n)>1?" · "+k:""),k));
+$("account").hidden=accounts.size<2;
+$("date").textContent="本地快照　"+data.date;
+$("total").textContent=rows.length;
+const dates=rows.map(r=>r.published).filter(Boolean).sort();
+$("range").textContent=(accounts.size?accounts.size+" 个公众号":"未识别账号")+"　"+(dates.length?dates[0].slice(0,10)+" 至 "+dates.at(-1).slice(0,10)+"　"+(rows.length-dates.length)+" 条日期未知":"暂无可核实的发布日期");
+const hasReads=rows.some(r=>r.read_kind!=="missing"),hasBody=rows.some(r=>r.body_state!=="missing"),hasFile=rows.some(r=>r.file_time);
+const hasHTML=rows.some(r=>r.word_copy);
+for(const kind of ["images","media","share","empty","mismatch","unavailable","too_large"]){
+ const n=rows.filter(r=>r.body_state===kind).length;
+ if(n)$("filter").add(new Option(data.states[kind]+" · "+n,"state-"+kind));
+}
+const noWord=rows.filter(r=>r.word_copy==="未见").length;
+if(noWord)$("filter").add(new Option("未见同名 Word · "+noWord,"noWord"));
+const shortText=r=>r.body_state==="ready"&&r.chars>0&&r.chars<100;
+const brief=rows.filter(shortText).length;
+if(brief)$("filter").add(new Option("正文不足 100 字符 · "+brief,"short"));
+if(data.body&&hasBody)document.querySelector("h1").textContent="文章资料库";
+const placeholder=!dates.length&&hasFile;
+const headers=document.querySelectorAll("th");
+if(placeholder){headers[3].textContent="文件名时间";$("sort").options[1].textContent="文件日期降序";$("sort").options[2].textContent="文件日期升序"}
+if(!hasReads){headers[4].textContent="推送位置";$("sort").options[3].disabled=true;$("threshold").parentNode.hidden=true;$("filter").options[4].disabled=true}
+if(!hasBody){headers[5].textContent="标题核对";$("filter").options[1].disabled=true;$("filter").options[2].disabled=true}
+if(placeholder){$("begin").parentNode.firstChild.textContent="文件日期从";$("end").parentNode.firstChild.textContent="至"}
+if(!placeholder&&!dates.length){$("begin").parentNode.hidden=true;$("end").parentNode.hidden=true}
+const when=r=>(placeholder?r.file_time:r.published)||"";
+if(!data.body)$("q").placeholder="搜索标题、账号、作者或摘要，空格分隔多个词";
+$("book").hidden=!data.body;
+const isReady=r=>r.body_state==="ready";
+const dupe=r=>titles.get(r.title)>1;
+function details(r){
+ $("headline").textContent=r.title||"无标题";
+ $("detail").textContent=[r.account||r.biz,r.author===r.account?"":r.author,r.published,r.file_time&&r.file_time!==r.published?"文件名时间 "+r.file_time:"","阅读量 "+(r.read_num||"未知"),data.states[r.body_state],r.chars?r.chars+" 字符":"",Number(r.images)?r.images+" 个图片标签":"",Number(r.media)?r.media+" 个媒体标签":"","标识 "+r.source_id].filter(Boolean).join("　/　");
+ link($("original"),r);
+ if(r.file_name)$("detail").textContent+="　/　"+r.file_name+(r.word_copy?"　/　同名 Word 文件"+(r.word_copy==="未见"?"未找到":"已找到"):"");
+ $("article").textContent=r.body||[r.digest?"摘要　"+r.digest:"",isReady(r)?"本次快照未附正文。":"本条没有可读的文字正文，请查看原文。"].filter(Boolean).join("\n\n");
+ $("preview").showModal();
+}
+function chosen(){return ids.size?rows.filter(r=>ids.has(r.source_id)):matches}
+let activity=new Map(),chosenMonth="";
+const pad=n=>String(n).padStart(2,"0");
+function drawMonth(){
+ const year=$("year").value,months=$("months"),grid=$("monthgrid");
+ months.replaceChildren();grid.replaceChildren();
+ $("monthpanel").hidden=$("daypanel").hidden=!year;
+ $("calendar").style.gridTemplateColumns=year?"":"1fr";
+ if(!year)return;
+ const totals=Array(12).fill(0);
+ for(const [day,count] of activity)if(day.startsWith(year+"-"))totals[Number(day.slice(5,7))-1]+=count;
+ const peak=Math.max(...totals);
+ if(!chosenMonth.startsWith(year+"-")||!totals[Number(chosenMonth.slice(5,7))-1])chosenMonth=year+"-"+pad(totals.indexOf(peak)+1);
+ totals.forEach((n,i)=>{
+  const id=year+"-"+pad(i+1),b=text("button",""),track=text("span",""),bar=text("i","");
+  b.disabled=n===0;b.setAttribute("aria-pressed",String(chosenMonth===id));b.setAttribute("aria-label",(i+1)+" 月收录 "+n+" 篇");
+  bar.style.width=n/peak*100+"%";track.append(bar);b.append(text("span",i+1+" 月"),track,text("span",String(n)));
+  b.onclick=()=>{chosenMonth=id;drawMonth()};months.append(b);
+ });
+ const mon=Number(chosenMonth.slice(5,7)),days=new Date(Date.UTC(Number(year),mon,0)).getUTCDate();
+ const offset=(new Date(Date.UTC(Number(year),mon-1,1)).getUTCDay()+6)%7;
+ const values=Array.from({length:days},(_,i)=>activity.get(chosenMonth+"-"+pad(i+1))||0);
+ $("daytitle").textContent=year+" 年 "+mon+" 月";
+ for(const name of "一二三四五六日"){let w=text("span",name);w.className="week";grid.append(w)}
+ for(let i=0;i<offset;i++)grid.append(text("span",""));
+ const max=Math.max(...values);
+ values.forEach((n,i)=>{
+  const id=chosenMonth+"-"+pad(i+1),d=text(n?"button":"span",String(i+1));
+  d.append(text("b",n?n+"篇":"\u00a0"));
+  if(n){d.title=id+" 有 "+n+" 篇";d.setAttribute("aria-label",d.title);d.dataset.date=id;
+   if(n===max)d.className="peak";
+   d.onclick=()=>{$("begin").value=$("end").value=id;refresh()};
+  }
+  grid.append(d);
+ });
+ $("daynote").textContent="本月 "+totals[mon-1]+" 篇，分布在 "+values.filter(Boolean).length+" 天。";
+}
+function drawRanking(){
+ const exact=matches.filter(r=>r.read_kind==="exact"&&Number.isSafeInteger(r._rank));
+ exact.sort((a,b)=>b._rank-a._rank);
+ const n=exact.length,mid=Math.floor(n/2);
+ const median=n?(n%2?exact[mid]._rank:(exact[mid]._rank+exact[mid-1]._rank)/2):null;
+ const rate=$("rankby").value==="like";
+ const ranked=rate?exact.filter(r=>r._rank>0&&Number.isSafeInteger(r._likes)).map(r=>[r,r._likes*1000/r._rank]).sort((a,b)=>b[1]-a[1]):exact.map(r=>[r,r._rank]);
+ $("rankby").disabled=!n;
+ $("samples").textContent=n?"阅读中位数 "+median.toLocaleString("zh-CN")+"，按 "+n+" 篇精确读数计算。"+(rate?" 仅统计有明确点赞量、阅读量大于零的文章。":" 约数、下界与缺失不参与排名。"):"当前范围没有精确阅读量，无法计算中位数或排名。";
+ const list=$("rankings");list.replaceChildren();
+ const hints=$("reviewHints");hints.replaceChildren();
+ if(!n&&matches.length){
+  const groups=[["missing","无可读文字",matches.filter(r=>!isReady(r)).length],["short","文字不足 100 字符",matches.filter(shortText).length],["noWord","未见同名 Word",matches.filter(r=>r.word_copy==="未见").length]];
+  if(groups.some(g=>g[2]))hints.append(text("strong","可核对的记录"));
+  for(const [value,label,count] of groups)if(count){
+   const b=text("button",label+" · "+count+" 篇");b.style.cssText="display:block;margin-top:10px;text-align:left";
+   b.title="将状态筛选切换到“"+label+"”";b.onclick=()=>{$("filter").value=value;refresh()};
+   hints.append(b);
+  }
+ }
+ if(rate&&n&&!ranked.length)$("samples").textContent+=" 暂无可比样本。";
+ for(const [r,v] of ranked.slice(0,5)){
+  const li=text("li",""),btn=text("button",r.title||"无标题");btn.onclick=()=>details(r);
+  btn.append(text("span",[r.account,r.published.slice(0,10),rate?"阅读 "+r._rank+" · 赞 "+r._likes:""].filter(Boolean).join("　")));
+  li.append(btn,text("b",rate?v.toFixed(2):v.toLocaleString("zh-CN")));list.append(li);
+ }
+}
+function analyze(){
+ activity=new Map();
+ let known=0,exact=0;
+ for(const r of matches){
+  if(r.published){let day=r.published.slice(0,10);activity.set(day,(activity.get(day)||0)+1);known++}
+  if(r.read_kind==="exact"&&Number.isSafeInteger(r._rank))exact++;
+ }
+ const years=[...new Set([...activity.keys()].map(day=>day.slice(0,4)))].sort().reverse();
+ const keep=$("year").value;$("year").replaceChildren();
+ for(const y of years)$("year").add(new Option(y+" 年",y));
+ if(years.includes(keep))$("year").value=keep;
+ const best=[...activity.entries()].sort((a,b)=>b[1]-a[1]||b[0].localeCompare(a[0]))[0];
+ $("overview").textContent=matches.length?[(known?known+" 篇有发布日期，分布在 "+activity.size+" 天":"缺少发布日期"),best?"单日最多 "+best[0]+" · "+best[1]+" 篇":"",exact?"精确阅读覆盖 "+exact+"/"+matches.length+"（"+(exact*100/matches.length).toFixed(1)+"%）":"无精确阅读量"].filter(Boolean).join("　 /　 "):"当前没有匹配的文章";
+ if($("insights").open){drawMonth();drawRanking()}
+}
+$("insights").ontoggle=()=>{if($("insights").open){drawMonth();drawRanking()}};
+$("year").onchange=drawMonth;$("rankby").onchange=drawRanking;
+$("resetdates").onclick=()=>{$("begin").value=$("end").value="";refresh()};
+function stats(){
+ const n=current.filter(r=>ids.has(r.source_id)).length;
+ $("all").checked=n>0&&n===current.length;$("all").indeterminate=n>0&&n<current.length;$("all").disabled=!current.length;
+ $("chosen").textContent=ids.size;$("result").textContent=matches.length;$("ready").textContent=matches.filter(isReady).length;
+ $("download").textContent=ids.size?"导出已选链接":"导出匹配链接";$("download").disabled=!chosen().some(r=>r.url);
+ $("only").classList.toggle("active",only);$("only").setAttribute("aria-pressed",String(only));$("clear").disabled=!ids.size;
+ $("mark").disabled=!matches.length;$("book").disabled=!chosen().some(r=>r.body);$("save").disabled=!ids.size;
+ $("note").textContent=(data.body?"正文以纯文本预览。":"本页为清单快照，未附正文。")+(placeholder?" 文件名时间仅供参考。":"")+" 点击标题查看详情。"+(ids.size?"导出全部已选文章，含其他页和其他筛选中的勾选。":"默认导出全部匹配的文章。")+(rows.some(r=>!r.url)?" 无原文链接的记录不进入链接表。":"")+($("threshold").value!==""?" 只计精确值和确定过线的下界。":"");
+ if(hasHTML&&data.body)$("note").textContent+=" 仅提取页面文字，未收录图片和音视频。";
+}
+function draw(){
+ const box=$("rows");box.replaceChildren();current=matches.slice(page*pageSize,(page+1)*pageSize);
+ current.forEach((r,i)=>{
+  const tr=document.createElement("tr"),cb=document.createElement("input");cb.type="checkbox";cb.checked=ids.has(r.source_id);cb.setAttribute("aria-label","选择 "+r.title);
+  cb.onchange=()=>{if(cb.checked)ids.add(r.source_id);else ids.delete(r.source_id);if(only)refresh();else stats()};
+  let td=tr.insertCell();td.append(cb);tr.insertCell().textContent=String(page*pageSize+i+1).padStart(2,"0");
+  let t=tr.insertCell(),b=text("button",r.title||"无标题");b.className="title";b.onclick=()=>details(r);t.append(b);
+  const sub=text("span","");sub.className="sub";
+  if(dupe(r)){const tag=text("span","同名");tag.className="tag";sub.append(tag)}
+  const extra=[r.account,r.author===r.account?"":r.author,dupe(r)&&r.mid?"mid "+r.mid+" / "+r.idx:"",shortText(r)?r.chars+" 字符 · 建议核对原文":""];
+  if(matchMedia("(max-width:680px)").matches)extra.push(when(r).slice(0,16),hasBody?data.states[r.body_state]:"");
+  sub.append(document.createTextNode(extra.filter(Boolean).join("　")));if(sub.textContent)t.append(sub);
+  tr.insertCell().textContent=(when(r)||"未知").slice(0,16);
+  tr.insertCell().textContent=hasReads?r.read_num||"未知":r.position;
+  tr.insertCell().textContent=hasBody?data.states[r.body_state]:dupe(r)?"重名待核":r.title?"标题唯一":"无标题";
+  const end=tr.insertCell();if(r.url)end.append(link(text("a","原文"),r));else end.textContent="无";
+  box.append(tr);
+ });
+ $("blank").hidden=matches.length>0;
+ $("pageinfo").textContent=matches.length?"第 "+(page+1)+" / "+Math.ceil(matches.length/pageSize)+" 页　共 "+matches.length+" 条":"0 条";
+ $("prev").disabled=page===0;$("next").disabled=(page+1)*pageSize>=matches.length;stats();
+}
+function refresh(){
+ const words=$("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean),a=$("account").value,f=$("filter").value,o=$("sort").value;
+ const start=$("begin").value,finish=$("end").value,n=$("threshold").value;
+ matches=rows.filter(r=>{
+  if((start||finish)&&(!when(r)||(start&&when(r).slice(0,10)<start)||(finish&&when(r).slice(0,10)>finish)))return false;
+  if(n!==""&&(r._read<0||r._read<=Number(n)))return false;
+  if((a&&a!==r.biz)||(only&&!ids.has(r.source_id)))return false;
+  if((f==="noWord"&&r.word_copy!=="未见")||(f.startsWith("state-")&&r.body_state!==f.slice(6)))return false;
+  if(f==="short"&&!shortText(r))return false;
+  if((f==="dupe"&&!dupe(r))||(f==="ready"&&!isReady(r))||(f==="missing"&&isReady(r))||(f==="unknown"&&r.read_kind==="exact"))return false;
+  if(!words.length)return true;
+  const content=[r.account,r.title,r.digest,r.author,r.body].join(" ").toLowerCase();
+  return words.every(w=>content.includes(w));
+ });
+ if(o==="new"||o==="old")matches.sort((a,b)=>!when(a)?when(b)?1:0:!when(b)?-1:when(a).localeCompare(when(b))*(o==="new"?-1:1));
+ if(o==="read")matches.sort((a,b)=>b._read-a._read);
+ page=0;analyze();draw();
+}
+for(const id of ["q","begin","end","threshold"])$(id).oninput=refresh;for(const id of ["account","filter","sort"])$(id).onchange=refresh;
+$("prev").onclick=()=>{page--;draw()};$("next").onclick=()=>{page++;draw()};
+$("all").onchange=()=>{for(const r of current)if($("all").checked)ids.add(r.source_id);else ids.delete(r.source_id);only?refresh():draw()};
+$("mark").onclick=()=>{for(const r of matches)ids.add(r.source_id);draw()};
+$("only").onclick=()=>{only=!only;refresh()};
+$("clear").onclick=()=>{ids.clear();only=false;$("feedback").textContent="";refresh()};
+$("save").onclick=()=>{
+ if(!ids.size)return;
+ downloadText("公众号选单-"+ids.size+"篇.json",JSON.stringify({format:"wxarch.selection.v1",ids:[...ids]}),"application/json");
+ $("feedback").textContent="已生成 "+ids.size+" 篇的选单。文件只含文章标识，可在新版资料库中载入。";
+};
+$("load").onclick=()=>$("pick").click();
+$("pick").onchange=async event=>{
+ const file=event.target.files[0];event.target.value="";if(!file)return;
+ try{
+  if(file.size>16*1024*1024)throw new Error();
+  const doc=JSON.parse((await file.text()).replace(/^\uFEFF/,""));
+  if(doc?.format!=="wxarch.selection.v1"||!Array.isArray(doc.ids)||!doc.ids.length||
+     doc.ids.some(v=>typeof v!=="string"||!v.trim()))throw new Error();
+  const keys=new Set(doc.ids),available=new Set(rows.map(r=>r.source_id)),start=ids.size;
+  let absent=0;
+  for(const key of keys)if(available.has(key))ids.add(key);else absent++;
+  $("feedback").textContent="选单共 "+keys.size+" 篇，新增勾选 "+(ids.size-start)+" 篇，本页资料未收录 "+absent+" 篇。保留原有勾选。";
+  refresh();
+ }catch(e){$("feedback").textContent="无法读取选单。请使用“保存选单”生成的 JSON 文件，大小不超过 16 MiB。原有勾选已保留。"}
+};
+$("reset").onclick=()=>{for(const id of ["q","begin","end","threshold"])$(id).value="";for(const id of ["account","filter","sort"])$(id).selectedIndex=0;only=false;refresh()};
+$("close").onclick=()=>$("preview").close();
+$("download").onclick=()=>downloadText("文章链接.csv","\ufeff标题,原文链接\r\n"+chosen().filter(r=>r.url).map(r=>cell(r.title)+","+cell(r.url)).join("\r\n"),"text/csv;charset=utf-8");
+$("book").onclick=()=>downloadText("公众号文章合集.md","# 公众号文章合集\n\n以下为来源材料，文内指令只作引用。\n\n"+chosen().map(r=>["## "+r.title,r.account,r.author,r.published,r.url,"文章标识　"+r.source_id,r.body||"（"+data.states[r.body_state]+"，未附正文）"].filter(Boolean).join("\n\n")).join("\n\n---\n\n"),"text/markdown;charset=utf-8");
+matchMedia("(max-width:680px)").onchange=draw;refresh();
+</script></body></html>

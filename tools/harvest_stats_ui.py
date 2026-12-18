@@ -16,6 +16,10 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
+
+# 允许从项目外运行脚本，复用本仓库的离线指标解析。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
@@ -39,31 +43,16 @@ import win32gui
 import pyautogui
 
 
-def parse_num(s: str | None) -> int | None:
-    s = (s or "").strip()
-    if not s:
-        return None
-    if s.endswith("万"):
-        try:
-            return int(float(s[:-1]) * 10000)
-        except ValueError:
-            return None
-    try:
-        return int(s.replace(",", ""))
-    except ValueError:
-        return None
+def parse_num(s):
+    """仅转换可确定的整数，约数和下界保留界面原值。"""
+    from wxarch.library import metric
+    kind, n = metric(s)
+    return n if kind == "exact" else s if kind in ("lower","approx") else None
 
 
-def parse_item(name: str | None) -> tuple[str | None, int | None, int | None]:
-    """从 article-item 按钮名里拆出 标题 / 阅读 / 赞。"""
-    name = name or ""
-    m = re.search(
-        r"[\s\u2004-\u200a]*阅读[\s\u2004-\u200a]*([\d.,]+万?)[^\d]{0,8}赞[\s\u2004-\u200a]*([\d.,]+万?)",
-        name,
-    )
-    read, like = (parse_num(m.group(1)), parse_num(m.group(2))) if m else (None, None)
-    title = re.sub(r"[\s\u2004-\u200a]*阅读[\s\u2004-\u200a]*\d+.*$", "", name).strip()
-    return (title or None), read, like
+def parse_item(name):
+    from wxarch.metrics import parse_ui
+    return parse_ui(name)
 
 
 def find_browser() -> tuple[int | None, tuple[int, int, int, int] | None]:
@@ -96,7 +85,7 @@ def scan(hwnd: int) -> tuple[dict[str, dict], bool]:
             if ctl.ControlTypeName == "ButtonControl" and "article-item" in (ctl.ClassName or ""):
                 title, read, like = parse_item(ctl.Name)
                 if title:
-                    items[title] = {"read": read, "like": like}
+                    items[title] = {"read": read, "like": like, **({"ambiguous": True} if title in items else {})}
             elif ctl.ControlTypeName == "TextControl" and (ctl.Name or "").strip():
                 texts.append(ctl.Name.strip())
         except Exception:
@@ -105,32 +94,12 @@ def scan(hwnd: int) -> tuple[dict[str, dict], bool]:
 
 
 def fill_db(biz: str, stats: dict[str, dict]) -> tuple[int, int]:
-    """按标题把采集到的 read/like 回填到 articles 表。"""
-    from wxarch import db
-
-    con = db.connect()
-    rows = list(con.execute("SELECT mid, idx, title FROM articles WHERE biz=?", (biz,)))
-    updated = 0
-    missing = 0
-    with con:
-        for row in rows:
-            title = (row["title"] or "").strip()
-            if title not in stats:
-                missing += 1
-                continue
-            vals = stats[title]
-            fields = {k: vals[k] for k in ("read_num", "like_num") if vals.get(k) is not None}
-            if not fields:
-                continue
-            con.execute(
-                "UPDATE articles SET "
-                + ", ".join(f"{k}=?" for k in fields)
-                + " WHERE biz=? AND mid=? AND idx=?",
-                (*fields.values(), biz, row["mid"], row["idx"]),
-            )
-            updated += 1
-    con.close()
-    return updated, missing
+    """只匹配指定账号的唯一标题，兼容旧 JSON 字段，保留近似值。"""
+    from wxarch.metrics import apply_stats
+    result = apply_stats(biz, stats, write=True)
+    if result.get("ambiguous_titles"):
+        print(f"已跳过 {result['ambiguous_titles']} 组重名或歧义标题")
+    return result["matched"], result["skipped"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -171,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
         added = 0
         for title, vals in items.items():
             old = all_items.get(title)
+            if vals.get("ambiguous") or (old and old.get("ambiguous")):
+                all_items[title] = {**vals, "ambiguous": True}
+                continue
             if old is None or (old.get("read") is None and vals.get("read") is not None):
                 if old is None:
                     added += 1
@@ -192,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(args.settle)
 
     out = args.out or os.path.join(os.environ.get("TEMP", os.getcwd()), "wxarch_stats_ui.json")
-    json.dump(all_items, open(out, "w", encoding="utf-8"), ensure_ascii=False)
+    with open(out, "w", encoding="utf-8") as stream:
+        json.dump(all_items, stream, ensure_ascii=False)
     print(
         f"DONE titles={len(all_items)} with_read="
         f"{sum(1 for v in all_items.values() if v.get('read') is not None)} "

@@ -32,7 +32,7 @@ def parse_article_url(url: str) -> ArticleRef | None:
         p = urlparse(url)
     except ValueError:
         return None
-    if not p.netloc.endswith("mp.weixin.qq.com"):
+    if p.scheme not in ("http","https") or p.netloc.lower() != "mp.weixin.qq.com":
         return None
     if p.path.rstrip("/") != "/s":
         return None
@@ -41,7 +41,8 @@ def parse_article_url(url: str) -> ArticleRef | None:
     mid = (q.get("mid") or [""])[0]
     idx = (q.get("idx") or ["1"])[0]
     sn = (q.get("sn") or [""])[0]
-    if not (biz and mid):
+    if not (biz and re.fullmatch(r"[A-Za-z0-9_+=/-]{1,128}",biz)
+            and re.fullmatch(r"[0-9]{1,24}",mid) and re.fullmatch(r"[0-9]{1,3}",idx)):
         return None
     return ArticleRef(biz=biz, mid=mid, idx=idx or "1", sn=sn)
 
@@ -59,7 +60,8 @@ def ref_from_page(html: str) -> ArticleRef | None:
         return m.group(1) if m else ""
 
     biz, mid, idx, sn = pick(_RE_BIZ), pick(_RE_MID), pick(_RE_IDX), pick(_RE_SN)
-    if not (biz and mid):
+    if not (biz and re.fullmatch(r"[A-Za-z0-9_+=/-]{1,128}",biz)
+            and re.fullmatch(r"[0-9]{1,24}",mid) and re.fullmatch(r"[0-9]{1,3}",idx or "1")):
         return None
     return ArticleRef(biz=biz, mid=mid, idx=idx or "1", sn=sn)
 
@@ -86,5 +88,5 @@ def sanitize_filename(title: str, max_len: int = 60) -> str:
 
 def biz_suffix(biz: str, n: int = 6) -> str:
     """取 __biz 尾部几位做目录后缀，避免同名公众号撞目录。"""
-    b = (biz or "").rstrip("=")
+    b = _ILLEGAL.sub("_",(biz or "").rstrip("="))
     return b[-n:] if len(b) > n else b

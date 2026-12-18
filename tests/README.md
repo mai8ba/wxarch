@@ -1,6 +1,6 @@
 # wxarch 回归测试
 
-全部测试放在本目录，不依赖系统临时目录里保存的测试文件（运行时临时目录只用完即删）。当前共 58 个用例（含 macOS 兼容性与数据层）。
+全部测试放在本目录，不依赖系统临时目录里保存的测试文件（运行时临时目录只用完即删）。本地资料库用例另覆盖旧库迁移、文件冲突保护和多种输入格式。
 运行方式（在项目根 `wxarch/` 下，用项目虚拟环境）：
 
 ```bash
@@ -13,6 +13,8 @@
 .venv/Scripts/python.exe -m unittest discover -s tests -p "test_*.py" -v
 ```
 
+运行完整的 Excel、Word 用例请先在测试环境安装 `python -m pip install -r requirements-excel.txt python-docx`。未安装这些可选依赖时对应测试会跳过。
+
 | 文件 | 覆盖内容 | 联网 |
 |---|---|---|
 | test_urls.py | 文章链接解析（长链/短链/HTML 实体/#rd）、canonical URL、文件名清理、biz 后缀 | 否 |
@@ -23,6 +25,7 @@
 | test_platform.py | macOS 兼容性：非 Windows 下 proxy 报提示不崩、macOS 浏览器路径发现、证书导入命令构造、harvest_mem 平台守卫 | 否（mock platform） |
 | test_import.py | 链接清单导入：旧工具下载记录 JSON、纯文本（含短链跳过）、JSON 列表、去重与增量、重复导入时刷新未归档文章的 URL（如补 chksm） | 否 |
 | test_cli.py | `--help`、`creds set/list`、`fetch-url` 端到端（本机 HTTP 服务）、`status`、无凭证报错 | 仅本机回环 |
+| test_library.py | 本地归档读取、跨号查询、日期及阅读阈值、选单、分段表格、增量导出和重名保护 | 否 |
 
 fixtures/
 - `getmsg_page1.json` / `getmsg_page2.json`：getmsg 两页响应样例（覆盖 general_msg_list 为对象与字符串两种形态、次条、图片消息、&amp; 转义、#rd）。

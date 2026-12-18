@@ -42,7 +42,8 @@ def load_links(path) -> tuple[list[dict], dict]:
     p = Path(path)
     if not p.exists():
         raise RuntimeError(f"找不到文件：{p}")
-    text = p.read_text(encoding="utf-8", errors="replace")
+    tabular = p.suffix.lower() in {".csv",".tsv",".xlsx",".jsonl",".ndjson"}
+    text = "" if tabular else p.read_text(encoding="utf-8-sig", errors="replace")
     stats = {"records": 0, "short": 0, "invalid": 0, "format": "纯文本链接"}
     candidates: list[tuple[str, str, int]] = []
 
@@ -52,7 +53,22 @@ def load_links(path) -> tuple[list[dict], dict]:
     except ValueError:
         data = None
 
-    if isinstance(data, dict) and isinstance(data.get("articles"), dict):
+    if tabular:
+        from datetime import datetime
+        from .library import CST, from_table, read_table, safe_url
+        stats["format"] = p.suffix[1:].upper()+" 表格清单"
+        for raw in read_table(p):
+            try:
+                if not isinstance(raw,dict):
+                    raise ValueError
+                entry = from_table(raw)
+                ts = 0
+                if entry["published"]:
+                    ts = int(datetime.fromisoformat(entry["published"]).replace(tzinfo=CST).timestamp())
+                candidates.append((safe_url(entry["url"]),entry["title"],ts))
+            except (ValueError,OverflowError,OSError):
+                candidates.append(("", "", 0))
+    elif isinstance(data, dict) and isinstance(data.get("articles"), dict):
         stats["format"] = "旧工具下载记录 JSON"
         for url, meta in data["articles"].items():
             meta = meta if isinstance(meta, dict) else {}

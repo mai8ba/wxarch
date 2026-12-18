@@ -141,14 +141,42 @@ def _opts_from_args(args) -> ArchiveOptions:
 
 
 def _cmd_fetch(args) -> int:
-    stats = pipeline.fetch_articles(
-        biz=args.biz, limit=args.limit, delay=args.delay, pause_every=args.pause_every,
-        pause_seconds=args.pause_seconds, opts=_opts_from_args(args), retry_failed=args.retry_failed,
-        workers=args.workers,
-    )
-    print(f"本次结果：完成 {stats['done']}，不可访问 {stats['deleted']}，跳过 {stats['skipped']}，失败 {stats['failed']}"
-          + ("，触发风控已暂停" if stats['blocked'] else ""))
-    return 2 if stats["blocked"] or stats["stopped"] == "too_many_failures" else 0
+    from .library import date_windows
+    ranges = date_windows(args.ranges)
+    if args.limit is not None and args.limit < 0:
+        raise RuntimeError("--limit 不能为负数")
+    if args.workers < 1 or min(args.pause_every,args.pause_seconds,args.delay) < 0:
+        raise RuntimeError("并发至少为 1，延时及暂停参数需非负。")
+    accounts = db.list_accounts()
+    known = {a["biz"]:a for a in accounts}
+    queue = list(known) if args.all_accounts else list(dict.fromkeys(args.biz or list(known)[:1]))
+    if not queue:
+        raise RuntimeError("当前资料库没有公众号，请先导入链接清单。")
+    unknown = [b for b in queue if b not in known]
+    if unknown:
+        raise RuntimeError("找不到指定账号，请用 status 核对 biz。")
+    if ranges:
+        print("按北京时间筛选，未标明发布日期的链接不进入本轮。")
+    for i,biz in enumerate(queue,1):
+        eligible = db.articles_to_fetch(biz, None, args.retry_failed)
+        prefix = f"[{i}/{len(queue)}] {known[biz]['name'] or biz}"
+        if not ranges:
+            plan = eligible
+        else:
+            plan = db.articles_to_fetch(biz, None, args.retry_failed, ranges)
+            prefix += f"　日期未知 {sum(not a.get('publish_ts') for a in eligible)}"
+        print(f"{prefix}　待处理 {len(eligible)}，本次计划 {len(plan[:args.limit])} 篇")
+        if args.plan or not plan:
+            continue
+        stats = pipeline.fetch_articles(
+            biz=biz, limit=args.limit, delay=args.delay, pause_every=args.pause_every,
+            pause_seconds=args.pause_seconds, opts=_opts_from_args(args), retry_failed=args.retry_failed,
+            workers=args.workers, ranges=ranges)
+        print(f"本次结果：完成 {stats['done']}，不可访问 {stats['deleted']}，跳过 {stats['skipped']}，失败 {stats['failed']}")
+        if stats["blocked"] or stats["stopped"]:
+            print("队列已暂停，剩余公众号未启动。")
+            return 2
+    return 0
 
 
 def _cmd_fetch_url(args) -> int:
@@ -244,7 +272,7 @@ def _cmd_status(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="wxarch",
-        description="公众号归档 CLI：抓取某个公众号的全部文章，导出为 HTML + Markdown（可选 PDF / Word）。",
+        description="微信公众号文章归档、跨账号检索、完整性核对与本地导出。",
     )
     p.add_argument("--version", action="version", version=f"wxarch {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -282,8 +310,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=_cmd_list)
 
     sp = sub.add_parser("fetch", help="下载 status=new 的文章并导出 HTML/Markdown（可中断续抓）")
-    sp.add_argument("--biz", default=None)
-    sp.add_argument("--limit", type=int, default=None, help="本次最多抓几篇")
+    scope = sp.add_mutually_exclusive_group()
+    scope.add_argument("--biz", action="append", help="已入库的账号，可重复，按指定顺序执行")
+    scope.add_argument("--all-accounts", action="store_true",help="依次处理所有已入库的账号")
+    sp.add_argument("--range", dest="ranges", action="append", help="已知发布日期区间 YYYY-MM-DD:YYYY-MM-DD，可重复")
+    sp.add_argument("--plan",action="store_true",help="仅预览已有清单的任务范围，不发起下载")
+    sp.add_argument("--limit", type=int, default=None, help="每个账号本次最多下载几篇")
     sp.add_argument("--delay", type=float, default=2.5, help="每篇基础间隔秒数，默认 2.5")
     sp.add_argument("--pause-every", type=int, default=50, help="每 N 篇长暂停一次，默认 50")
     sp.add_argument("--pause-seconds", type=float, default=60.0, help="长暂停秒数，默认 60")
@@ -297,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--retry-failed", action="store_true", help="把之前 failed 的文章也重新排队")
     sp.set_defaults(func=_cmd_fetch)
 
-    sp = sub.add_parser("import", help="从链接清单导入文章（纯文本链接 / JSON 列表 / 旧工具下载记录 JSON）")
+    sp = sub.add_parser("import", help="导入文章清单（TXT / JSON / CSV / TSV / XLSX / JSONL / 旧下载记录）")
     sp.add_argument("file", help="文件路径")
     sp.set_defaults(func=_cmd_import)
 
@@ -319,6 +351,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("status", help="查看已入库的公众号与文章进度")
     sp.add_argument("--biz", default=None)
     sp.set_defaults(func=_cmd_status)
+    from . import reports, metrics
+    reports.register(sub)
+    metrics.register(sub)
     return p
 
 

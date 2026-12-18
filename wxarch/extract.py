@@ -62,7 +62,7 @@ def _parse_interaction(raw: str) -> dict[str, int | str | None]:
         "follower_num": "follower_num",
     }
     for col, js in js_names.items():
-        m = re.search(r"var\s+" + js + r"\s*=\s*['\"]?(\d+)['\"]?", raw, re.I)
+        m = re.search(r"var\s+" + js + r"\s*=\s*['\"]?(\d{1,16})(?=['\"\s;*,}]|$)", raw, re.I)
         if m:
             out[col] = int(m.group(1))
 
@@ -76,7 +76,7 @@ def _parse_interaction(raw: str) -> dict[str, int | str | None]:
             "old_like_num": "old_like_count", "collect_num": "collect_count",
         }
         for col, key in bar_keys.items():
-            mm = re.search(key + r"\s*:\s*['\"]?(\d+)", block)
+            mm = re.search(r"(?<![\w])" + key + r"\s*:\s*['\"]?(\d{1,16})(?=['\"\s,}]|$)", block)
             if mm:
                 out[col] = int(mm.group(1))
 
@@ -321,6 +321,16 @@ def extract_article(html: str, page_url: str = "") -> ParsedArticle:
     ct = _first(_RE_CT, raw)
     if ct.isdigit():
         publish_ts = int(ct)
+    if not publish_ts:
+        node = doc.get_element_by_id("publish_time", None)
+        if node is not None:
+            stamp = _text(node).replace("年","-").replace("月","-").replace("日","")
+            m = re.search(r"\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}", stamp)
+            if m:
+                try:
+                    publish_ts = int(datetime.strptime(m[0],"%Y-%m-%d %H:%M").replace(tzinfo=CST).timestamp())
+                except ValueError:
+                    pass
 
     images = _clean_content(content_el, page_url)
 
@@ -339,6 +349,11 @@ def extract_article(html: str, page_url: str = "") -> ParsedArticle:
     content_html = lxml.html.tostring(doc, encoding="unicode", method="html", doctype="<!DOCTYPE html>")
 
     ref = ref_from_page(raw) or parse_article_url(page_url)
+    if not ref:
+        for candidate in doc.xpath('//head/meta[@property="og:url"]/@content | //head/link[@rel="canonical"]/@href'):
+            ref = parse_article_url(candidate)
+            if ref:
+                break
     return ParsedArticle(
         ref=ref, title=title, account_name=account, gh_id=gh_id, author=author,
         digest=digest, publish_ts=publish_ts, images=images,

@@ -17,9 +17,11 @@ import httpx
 
 from . import config, convert, db
 from .extract import ArticleError, ImageRef, ParsedArticle, extract_article
-from .urls import ArticleRef, biz_suffix, canonical_url, clean_url, parse_article_url, sanitize_filename
+from .library import md_fields, safe_url
+from .urls import ArticleRef, biz_suffix, canonical_url, parse_article_url, sanitize_filename
 
 CST = timezone(timedelta(hours=8))
+_publish_lock = threading.Lock()
 
 
 @dataclass
@@ -74,6 +76,8 @@ def _ensure_account_dir(biz: str, name: str) -> Path:
     db.ensure_account(biz)
     acc = db.get_account(biz) or {}
     rel = acc.get("dir")
+    if rel and config.ROOT.resolve() not in (config.ROOT / rel).resolve().parents:
+        raise ArticleError("invalid", "账号目录超出当前项目，停止写入。")
     if rel and (config.ROOT / rel).exists():
         if name and acc.get("name") != name:
             db.update_account(biz, name=name)
@@ -127,19 +131,60 @@ def download_images(client: httpx.Client, images: list[ImageRef], images_dir: Pa
 def _mark_done(ref: ArticleRef, parsed: ParsedArticle, link: str, rel_path: str) -> str | None:
     """把文章登记为 done；返回告警文本（失败时为错误信息），不抛异常。"""
     try:
-        db.upsert_articles([{
-            "biz": ref.biz, "mid": ref.mid, "idx": ref.idx, "sn": ref.sn,
-            "title": parsed.title, "digest": parsed.digest, "url": link, "cover": "",
-            "publish_ts": parsed.publish_ts, "item_type": "article", "raw": None, "status": "new",
-        }])
-        db.set_status(ref.biz, ref.mid, ref.idx, "done", error=None, dir=rel_path, fetched=True)
-        db.fill_title(ref.biz, ref.mid, ref.idx, parsed.title)
-        db.update_account(ref.biz, name=parsed.account_name or None)
-        if parsed.stats:
-            db.set_interaction(ref.biz, ref.mid, ref.idx, parsed.stats)
+        db.finish_archive(ref, parsed, link, rel_path)
         return None
     except Exception as exc:  # 数据库写失败不应让已落盘的文章丢失
         return f"数据库更新失败：{exc}"
+
+
+def _belongs_to(path, ref, ext):
+    """同一篇可以更新。不能证实身份的旧文件要保留。"""
+    if path.is_symlink() or config.ROOT.resolve() not in path.resolve().parents:
+        return False
+    key=(ref.biz,ref.mid,ref.idx)
+    try:
+        if not ext:
+            meta=json.loads((path/"meta.json").read_text(encoding="utf-8-sig"))
+            return isinstance(meta,dict) and tuple(str(meta.get(k)) for k in ("biz","mid","idx"))==key
+        if ext==".md":
+            with path.open(encoding="utf-8-sig") as src:
+                old=md_fields(src.read(8192))
+            previous=parse_article_url(old.get("url",""))
+            if previous:
+                return (previous.biz,previous.mid,previous.idx)==key
+        if not path.is_file():
+            return False
+        # 二进制文件没有文章头，只有数据库内唯一对应的路径允许原位更新。
+        con=db.connect()
+        try:
+            rows=con.execute("SELECT biz,mid,idx FROM articles WHERE dir=?",
+                             (path.relative_to(config.ROOT).as_posix(),)).fetchall()
+            return len(rows)==1 and tuple(rows[0])==key
+        finally:
+            con.close()
+    except (OSError,ValueError,UnicodeError):
+        return False
+
+
+def _publish(acc_dir, stem, ref, ext="", writer=None):
+    """避免同分钟同标题、标题截断及多线程保存时覆盖其他文章。"""
+    from .reports import staged
+    name=stem+(f"_{ref.idx}" if ref.idx!="1" else "")
+    with _publish_lock:
+        for num in range(1000):
+            suffix="" if not num else f"_{ref.mid}"+(f"_{num}" if num>1 else "")
+            path=acc_dir/(name+suffix+ext)
+            if path.is_symlink():
+                continue
+            existed=path.exists()
+            if existed and not _belongs_to(path,ref,ext):
+                continue
+            if ext:
+                staged(path,writer,replace=existed)
+            elif not existed:
+                path.mkdir()
+            return path
+    raise ArticleError("failed","同名输出过多，未覆盖已有文件。")
 
 
 def archive_article(client: httpx.Client, html: str, page_url: str = "",
@@ -154,6 +199,9 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
     ref = parsed.ref or parse_article_url(page_url)
     if ref is None:
         raise ArticleError("invalid", "无法解析文章的 __biz/mid/idx")
+    requested = parse_article_url(page_url)
+    if requested and (requested.biz,requested.mid,requested.idx) != (ref.biz,ref.mid,ref.idx):
+        raise ArticleError("invalid", "页面与请求的文章标识不一致，未写入归档。")
 
     db.ensure_account(ref.biz, parsed.account_name or None)
     acc_dir = _ensure_account_dir(ref.biz, parsed.account_name)
@@ -163,22 +211,11 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
     else:
         dt = datetime.now(CST)
     stem = f"{dt.strftime('%Y-%m-%d_%H%M')}_{sanitize_filename(parsed.title, 50)}"
-    link = clean_url(page_url) or canonical_url(ref)
+    link = safe_url(page_url) or canonical_url(ref)
 
     if opts.md_only:
         md_text = convert.strip_images(convert.build_markdown(parsed, ref, link))
-        # 次条（idx != 1）同一推送时间、标题前 50 字又常与主条相同，文件名加 _idx 区分
-        name = stem + (f"_{ref.idx}" if ref.idx != "1" else "")
-        md_path = acc_dir / (name + ".md")
-        if md_path.exists():
-            try:
-                old = md_path.read_text(encoding="utf-8", errors="ignore")[:800]
-            except OSError:
-                old = ""
-            # 已有同名文件但不是同一篇（主键或 sn 对不上）→ 加 mid 后缀，绝不覆盖别篇
-            if f"mid={ref.mid}&idx={ref.idx}" not in old and (not ref.sn or ref.sn not in old):
-                md_path = acc_dir / f"{name}_{ref.mid}.md"
-        md_path.write_text(md_text, encoding="utf-8")
+        md_path = _publish(acc_dir,stem,ref,".md",lambda p:p.write_text(md_text,encoding="utf-8"))
         rel = md_path.relative_to(config.ROOT).as_posix()
         warn = _mark_done(ref, parsed, link, rel)
         return ArchiveResult(ref=ref, title=parsed.title, account_name=parsed.account_name, dir=rel,
@@ -189,8 +226,6 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
         ext = ".pdf" if opts.pdf_only else ".docx"
         label = "PDF" if opts.pdf_only else "Word"
         renderer = convert.html_to_pdf if opts.pdf_only else convert.html_to_docx
-        name = stem + (f"_{ref.idx}" if ref.idx != "1" else "")
-        out_path = acc_dir / (name + ext)
         tmp_dir = Path(tempfile.mkdtemp(prefix="wxarch-render-"))
         try:
             failed = download_images(client, parsed.images, tmp_dir / "images")
@@ -200,7 +235,12 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
                     html_text = html_text.replace(f"images/{img.name}", img.url)
             html_path = tmp_dir / "index.html"
             html_path.write_text(html_text, encoding="utf-8")
-            ok, msg = renderer(html_path, out_path)
+            rendered=tmp_dir/("rendered"+ext)
+            ok, msg = renderer(html_path, rendered)
+            if ok and rendered.is_file() and rendered.stat().st_size:
+                out_path = _publish(acc_dir,stem,ref,ext,lambda p:shutil.copyfile(rendered,p))
+            else:
+                ok = False
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
         if not ok:
@@ -216,8 +256,7 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
                              images_ok=len(parsed.images) - len(failed), images_total=len(parsed.images),
                              warnings=warnings)
 
-    art_dir = acc_dir / stem
-    art_dir.mkdir(parents=True, exist_ok=True)
+    art_dir = _publish(acc_dir,stem,ref)
 
     failed = download_images(client, parsed.images, art_dir / "images")
 
@@ -273,7 +312,7 @@ def archive_article(client: httpx.Client, html: str, page_url: str = "",
 def fetch_articles(biz: str | None = None, limit: int | None = None, delay: float = 2.5,
                    pause_every: int = 50, pause_seconds: float = 60.0,
                    opts: ArchiveOptions | None = None, retry_failed: bool = False,
-                   workers: int = 1, log=print) -> dict:
+                   workers: int = 1, log=print, ranges=None) -> dict:
     """按发布时间倒序抓取 status=new 的文章；遇到风控自动停并保留进度。
 
     workers>1 时多个线程并发抓取（每篇仍各自间隔 delay，遇到 blocked/连续失败立即全体停止）。
@@ -284,11 +323,11 @@ def fetch_articles(biz: str | None = None, limit: int | None = None, delay: floa
         if not accounts:
             raise RuntimeError("还没有任何文章记录：先运行 `wxarch list`，或直接用 `wxarch fetch-url <链接>`")
         biz = accounts[0]["biz"]
-    todo = db.articles_to_fetch(biz, limit=limit, retry_failed=retry_failed)
+    todo = db.articles_to_fetch(biz, limit=limit, retry_failed=retry_failed, ranges=ranges)
     stats = {"biz": biz, "queued": len(todo), "attempted": 0, "done": 0, "deleted": 0,
              "skipped": 0, "failed": 0, "blocked": False, "stopped": None}
     if not todo:
-        log("没有待抓取的文章（status=new 为空）。")
+        log("当前条件下没有待抓取的文章。")
         return stats
 
     total = len(todo)
