@@ -73,6 +73,15 @@ def workbook(path,rows,keys,with_body,summary):
                 body_sheet.append([r["source_id"],cell(r["title"]),pos,len(segments),piece])
                 body_sheet.cell(body_sheet.max_row,1).data_type = "s"
                 body_sheet.cell(body_sheet.max_row,5).data_type = "s"
+        if any(r.get("ocr_text") for r in rows):
+            drafts = wb.create_sheet("图片识别稿")
+            drafts.append(["文章标识","标题","分段序号","分段总数","图片识别稿（待核）"])
+            for r in rows:
+                parts = list(chunks(r.get("ocr_text","")))
+                for pos, value in enumerate(parts, 1):
+                    drafts.append([r["source_id"],cell(r["title"]),pos,len(parts),value])
+                    for col in (1,5):
+                        drafts.cell(drafts.max_row,col).data_type = "s"
     if len(keys)>2:
         ws = wb.create_sheet("核对")
         ws.append(["检查项","结果"])
@@ -80,7 +89,7 @@ def workbook(path,rows,keys,with_body,summary):
                   "unknown_biz":"账号标识未知","first":"最早已知发文","last":"最近已知发文",
                   "unknown_date":"发布日期未知","same_title_groups":"重名组数","non_first":"次条篇数",
                   "body":"文字正文","readings":"阅读量口径","status":"归档状态","done_unreadable":"已完成但缺失或异常的正文",
-                  "word_missing":"HTML 未见同名 Word 文件",
+                  "word_missing":"HTML 未见同名 Word 文件","ocr_articles":"另含图片识别稿",
                   "notes":"导入提示","excluded":"另计排除项"}
         for label,value in summary.items():
             if isinstance(value,dict):
@@ -90,7 +99,7 @@ def workbook(path,rows,keys,with_body,summary):
                     "metric_matched":"已关联指标","duplicates":"重复记录","invalid_rows":"无效行"}
                 value = "，".join(f"{legend.get(k,k)} {v}" for k,v in value.items()) or "无"
             ws.append([checks.get(label,label),cell(value) if value is not None else "未知"])
-    widths = {"文章标识":42,"标题":58,"原文链接":48,"摘要":52,"Markdown正文":94,"源文件名":56,
+    widths = {"文章标识":42,"标题":58,"原文链接":48,"摘要":52,"Markdown正文":94,"图片识别稿（待核）":94,"源文件名":56,
               "公众号":23,"作者":20,"发布时间":24,"指标记录时间":24,"biz":26,"结果":68,"检查项":26}
     for sheet in wb:
         sheet.freeze_panes = "B2"
@@ -103,7 +112,7 @@ def workbook(path,rows,keys,with_body,summary):
             c.alignment = Alignment(vertical="center")
             sheet.column_dimensions[get_column_letter(c.column)].width = widths.get(c.value,15)
         for i, row in enumerate(sheet.iter_rows(min_row=2),2):
-            sheet.row_dimensions[i].height = 38 if sheet.title != "正文" else 76
+            sheet.row_dimensions[i].height = 76 if sheet.title in ("正文","图片识别稿") else 38
             for c in row:
                 if i % 2 == 0:
                     c.fill = PatternFill("solid",fgColor="F2F5FA")
@@ -119,7 +128,10 @@ def markdown_record(r):
         if r.get(k):
             lines.append(f"- {LABELS[k]}　{r[k]}")
     lines.append("- 正文状态　"+STATES[r["body_state"]])
-    lines += ["",r["body"] or "（本条没有可供分析的文字正文。）","","---",""]
+    lines += ["",r["body"] or "（本条没有可供分析的文字正文。）"]
+    if r.get("ocr_text"):
+        lines += ["","### 图片识别稿（机器识别，待复核）","",r["ocr_text"]]
+    lines += ["","---",""]
     return "\n".join(lines)+"\n"
 
 
@@ -164,7 +176,10 @@ def local_document(path,rows):
     if not rows:
         raise RuntimeError("没有符合条件的记录，未生成文档。")
     def paragraphs(r):
-        return (r["body"] or f"本条无可读文字，{STATES[r['body_state']]}。").splitlines()
+        lines = (r["body"] or f"本条无可读文字，{STATES[r['body_state']]}。").splitlines()
+        if r.get("ocr_text"):
+            lines += ["图片识别稿（机器识别，待复核）", *r["ocr_text"].splitlines()]
+        return lines
     def byline(r):
         return "    /    ".join(x for x in (r["account"],r["author"],r["published"]) if x)
     note="本地文字版，仅收录可提取的文字。图片、音视频和原有版式请查看原文。"
@@ -305,6 +320,9 @@ def diff(rows,args):
     query["format"] = args.out.suffix.lower()
     query["source"] = [str(p.resolve()) for p in args.source] or [str(config.ROOT)]
     query["metrics"] = str(args.metrics.resolve()) if args.metrics else ""
+    for key in ("index","ocr_file"):
+        if getattr(args,key,None):
+            query[key] = str(getattr(args,key).resolve())
     if args.selection:
         query["selection"]=str(args.selection.resolve())
     rule = hashlib.sha256(json.dumps(query,sort_keys=True).encode()).hexdigest()
@@ -320,6 +338,8 @@ def diff(rows,args):
 
 
 def validate(args):
+    if args.index and (args.source or args.metrics or args.ocr_file):
+        raise RuntimeError("索引是独立快照。更换来源、指标或图片识别稿时请先重建索引。")
     if args.read_gt is not None and args.read_gt<0:
         raise RuntimeError("--read-gt 需为非负整数")
     if args.limit is not None and args.limit<1:
@@ -346,7 +366,7 @@ def validate(args):
             raise RuntimeError("--checkpoint 请用单独的 .json 文件")
         if args.checkpoint.resolve() == args.out.resolve():
             raise RuntimeError("进度文件和导出文件不能相同")
-    sources = [s.resolve() for s in args.source]
+    sources = [s.resolve() for s in [*args.source,args.index,args.ocr_file] if s]
     if args.metrics:
         sources.append(args.metrics.resolve())
     if args.selection:
@@ -364,7 +384,10 @@ def display(summary):
     print(f"{origin} {summary['loaded']} 条，符合条件 {summary['matched']} 条，本次 {summary['total']} 条。"
           f"可读文字 {summary['body'].get('ready',0)} 篇，日期未知 {summary['unknown_date']} 条，"
           f"同名 {summary['same_title_groups']} 组。")
-    labels = {"partial_pages":"来源含分页片段，请核对覆盖范围","reference_skipped":"对照清单异常","reference_duplicates":"对照清单重复",
+    if summary.get("ocr_articles"):
+        print(f"另有 {summary['ocr_articles']} 篇附图片识别稿，未计入正文字数。")
+    labels = {"ocr_matched":"已关联识别稿","ocr_unmatched":"识别稿未匹配","ocr_empty":"识别稿为空",
+              "index_snapshot":"索引快照时间","partial_pages":"来源含分页片段，请核对覆盖范围","reference_skipped":"对照清单异常","reference_duplicates":"对照清单重复",
               "date_unknown":"无日期未纳入","read_uncertain":"阅读量待核或缺失",
               "read_not_above":"阅读量未过线","body_unreadable":"无可检索正文",
               "duplicates":"同一标识合并","invalid_rows":"缺少或冲突的标识","metric_invalid":"指标行无有效标识",
@@ -405,7 +428,17 @@ def from_selection(path,rows,notes):
 def run(args):
     try:
         validate(args)
-        rows,notes = collect(args.source,args.metrics)
+        if args.index:
+            from .search_index import load
+            # 全量核对或从选单、种子文章确定范围时，先取回完整快照。
+            narrow = args.cmd == "search" and not (args.selection or args.from_article or args.ranges
+                     or args.min_chars is not None or args.max_chars is not None or args.scope == "body")
+            rows,notes,loaded = load(args.index, args.query if narrow else "", args.any_word)
+        else:
+            from .ocr import overlay
+            rows,notes = collect(args.source,args.metrics)
+            overlay(rows,args.ocr_file,notes)
+            loaded = len(rows)
         coverage = None
         if args.cmd == "audit" and args.expected:
             reference, ref_notes = collect([args.expected])
@@ -413,6 +446,7 @@ def run(args):
                 raise RuntimeError("对照清单为空，请核对 --expected 文件。")
             coverage = dict(local=len(rows), reference=len(reference))
             rows, coverage["outside"] = reconcile(rows, reference)
+            loaded = len(rows)
             notes["reference_skipped"] = sum(n for k, n in ref_notes.items() if k != "duplicates")
             if ref_notes.get("duplicates"):
                 notes["reference_duplicates"] = ref_notes["duplicates"]
@@ -423,7 +457,7 @@ def run(args):
         picked,excluded = select(from_selection(args.selection,rows,notes),args)
         changes, checkpoint = diff(picked,args) if args.cmd=="export" else (picked,None)
         result = changes[:args.limit]
-        info = dict(summarize(result),loaded=len(rows),matched=len(picked),notes=notes,excluded=excluded)
+        info = dict(summarize(result),loaded=loaded,matched=len(picked),notes=notes,excluded=excluded)
         if args.cmd == "export":
             if checkpoint is not None and not result:
                 display(info)
@@ -434,7 +468,8 @@ def run(args):
                 staged(args.checkpoint,lambda p:p.write_text(json.dumps(checkpoint,ensure_ascii=False),encoding="utf-8"),True)
             display(info)
             print("已保存",args.out)
-            if args.out.suffix.lower() in (".md",".pdf",".docx") and not info["body"].get("ready"):
+            if (args.out.suffix.lower() in (".md",".pdf",".docx") and not info["body"].get("ready")
+                    and not info.get("ocr_articles")):
                 print("提示：本次合集只有条目信息，没有可用正文。")
             return 0
         if args.cmd == "audit":
@@ -444,7 +479,7 @@ def run(args):
             if args.report:
                 from .tasks import TaskReport
                 report = TaskReport(args.report, result, "audit", info, args.overwrite_report,
-                                    [*args.source, args.metrics, args.selection, args.expected])
+                                    [*args.source, args.metrics, args.selection, args.expected, args.index, args.ocr_file])
                 report.save()
                 if not args.json:
                     print("已保存核对报告", args.report)
@@ -479,6 +514,9 @@ def run(args):
                       f"阅读 {r['read_num'] or '未知'}　{STATES[r['body_state']]}\n{r['url'] or r['source_id']}")
                 if args.with_body:
                     print(r["body"])
+                    if r.get("ocr_text"):
+                        print("图片识别稿（待复核）")
+                        print(r["ocr_text"])
         return 0
     except (OSError,ValueError,csv.Error,zipfile.BadZipFile,sqlite3.Error,RuntimeError) as exc:
         print(f"本地资料处理失败，{exc}",file=sys.stderr)
@@ -493,6 +531,8 @@ def register(sub):
         p.set_defaults(func=run)
         p.add_argument("query",nargs="?",default="",help="空格分隔多个词，默认同时命中")
         p.add_argument("--source",action="append",default=[],type=Path,help="本地清单、wxarch MD、微信 HTML、目录或 ZIP，可重复。默认读本地库")
+        p.add_argument("--index",type=Path,help="读取 index 生成的检索快照，使用快照中的指标和识别稿")
+        p.add_argument("--ocr-file",type=Path,help="本机 ocr 导出的 JSONL 识别稿，原文状态不变")
         p.add_argument("--missing-word",action="store_true",help="只选未见同名 .docx 文件的本地 HTML")
         p.add_argument("--min-chars",type=int,help="正文至少有多少字符，未知不计")
         p.add_argument("--max-chars",type=int,help="正文最多有多少字符，未知不计")
@@ -508,7 +548,7 @@ def register(sub):
         p.add_argument("--read-gt",type=int,help="阅读量严格大于 N，约数和未知另计")
         p.add_argument("--status",action="append",help="归档状态，如 done、new、failed")
         p.add_argument("--body-state",action="append",choices=list(STATES),help="正文状态，可重复")
-        p.add_argument("--scope",choices=["all","meta","title","body"],default="all")
+        p.add_argument("--scope",choices=["all","meta","title","body","ocr"],default="all")
         p.add_argument("--any-word",action="store_true",help="命中任一关键词")
         p.add_argument("--limit",type=int,default=20 if op=="search" else None,help="最多条数，search 默认 20")
         p.add_argument("--sort",choices=("newest","oldest","reads","length"),default="newest")

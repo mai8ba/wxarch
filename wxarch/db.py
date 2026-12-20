@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Iterable
 
-from . import config
+from . import config, observations
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS creds (
@@ -107,7 +107,7 @@ def connect() -> sqlite3.Connection:
                     if "locked" not in str(exc).lower() or attempt == 4:
                         raise
                     time.sleep(.05 * 2**attempt)
-            con.executescript(SCHEMA)
+            con.executescript(SCHEMA + observations.SCHEMA)
             _migrate(con)
             return con
         except BaseException:
@@ -232,10 +232,13 @@ def set_interaction(biz: str, mid: str, idx: str, values: dict) -> None:
     assignment = ", ".join(f"{k}=?" for k in fields)
     con = connect()
     with con:
-        con.execute(
+        observations.remember_before(con, biz, mid, idx)
+        updated = con.execute(
             f"UPDATE articles SET {assignment} WHERE biz=? AND mid=? AND idx=?",
             (*fields.values(), biz, mid, idx),
         )
+        if updated.rowcount:
+            observations.log_values(con, f"{biz}:{mid}:{idx}", biz, "文章页", time.time(), values)
     con.close()
 
 
@@ -256,6 +259,8 @@ def finish_archive(ref, parsed, link: str, rel_path: str) -> None:
         with con:
             con.execute("INSERT OR IGNORE INTO articles (biz,mid,idx,sn,url) VALUES (?,?,?,?,?)",
                         (*key,ref.sn,link))
+            observations.remember_before(con, *key)
+            observations.log_values(con, ":".join(key), ref.biz, "文章页", now, parsed.stats)
             con.execute(
                 "UPDATE articles SET status='done', error=NULL, dir=?, fetched_at=?, "
                 "title=COALESCE(NULLIF(NULLIF(?,''),'无标题'),NULLIF(title,''),'无标题'), "

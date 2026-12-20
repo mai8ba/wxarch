@@ -73,7 +73,8 @@ small{font-size:12px}.tiny{font-size:12px;min-height:30px;padding:3px 9px}
 @media(max-width:1040px){.head{align-items:flex-start;flex-wrap:wrap}.stat{padding:0 17px}.tools{align-items:flex-start}.detail{width:96px}.status{width:108px}.num{width:73px}.date{width:102px}.link{width:75px}.metrics{gap:12px}.scope{justify-content:flex-start}}
 @media(max-width:800px){
  .bar{height:56px}.brand{gap:8px}.brand strong{font-size:20px}.brand span{display:none}.bar .sub{font-size:11px}.logo{width:28px;height:28px}
- .head{margin:22px 0 17px;gap:15px}.actions{gap:8px}.head .actions{width:100%}.head button{flex:auto;padding:7px 9px;font-size:13px}
+   .head .actions{flex-wrap:wrap}.head .actions button{flex:1 0 auto}
+.head{margin:22px 0 17px;gap:15px}.actions{gap:8px}.head .actions{width:100%}.head button{flex:auto;padding:7px 9px;font-size:13px}
  .stats{grid-template-columns:1fr 1fr;padding:17px 0;margin-bottom:14px}.stat{padding:0 15px;gap:9px}.stat:last-child{grid-column:1 / 3;border-left:0;border-top:1px solid var(--edge);padding-top:15px;margin-top:15px}
  .stat-name{font-size:14px}.values b{font-size:26px}.step>span{font-size:11px}.metrics .values b{font-size:21px}.note{font-size:12px}.metrics .values{margin-bottom:7px}
  .tools{padding:16px}.tabbar{padding:0 16px 15px;gap:6px}.tabbar button{font-size:12px;padding:4px 8px}.scope{padding:0 16px 10px}
@@ -97,6 +98,7 @@ small{font-size:12px}.tiny{font-size:12px;min-height:30px;padding:3px 9px}
 <div class="row head">
   <div><div class="headline"><h1 id="name">文章核对</h1><span id="phase"></span></div><p id="intro" class="sub"></p></div>
   <div class="actions">
+    <button id="bizList" title="保存所选范围内的公众号标识，可在下次同步时复用">保存账号</button>
     <button id="pick" title="保存当前筛选的全部文章标识，以便继续核对或导出"><svg class="icon" viewBox="0 0 24 24"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z"/></svg>保存选单</button>
     <button id="csv" class="primary"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出筛选结果</button>
   </div>
@@ -158,6 +160,7 @@ const cmp=(a,b)=>a.published===b.published?0:a.published>b.published?-1:1;
 const saved=r=>["ready","done","warn"].includes(r.result);
 const problem=r=>["failed","warn","blocked","unindexed","check","skipped","deleted","other"].includes(r.result);
 const waiting=r=>["queued","retry"].includes(r.result);
+const validBiz=value=>/^[A-Za-z0-9_+=\/-]{1,128}$/.test(value);
 const unknown="（未识别）";
 const accounts=new Map();
 for(const r of rows) {
@@ -186,6 +189,10 @@ if(!audit)set("bodyLabel","本轮已归档");
 const notice=[];
 const reasons={blocked:"页面要求验证",database:"数据库登记失败",too_many_failures:"连续失败",interrupted:"执行异常",cancelled:"手动停止"};
 if(mode==="paused")notice.push("任务已暂停（"+(reasons[info.reason]||"未完成")+"）。先检查终端提示，再通过选单预览剩余文章。");
+if(info.sync){
+  const s=info.sync;
+  notice.push(s.channel+" · "+s.pages+" 页 · 本轮去重 "+s.distinct+" 篇 · 新增 "+s.added+" 篇 · "+(s.done?"已读到来源末页":"已保存断点，仍有后续页面"));
+}
 if(info.coverage){
   const c=info.coverage;
   set("intro",$("intro").textContent+"　/　对照命中 "+c.present+" 篇 · 未匹配 "+c.missing+" 篇");
@@ -194,7 +201,7 @@ if(info.coverage){
 if(mode==="running")notice.push("这是运行中的本地快照。刷新页面可查看最新保存的进度。");
 if(mode==="plan")notice.push("仅预览，尚未启动下载。核对范围后可保存选单。");
 if(rows.some(r=>r.result==="unindexed"))notice.push("有文件已写入但未成功登记，请先检查本地数据库和文件。");
-const noteLabels={partial_pages:"来源含分页片段，请核对范围",reference_skipped:"对照清单异常",date_unknown:"因日期未知排除",absent:"选单未匹配",invalid_rows:"标识缺失或冲突",unrecognized_html:"未识别 HTML",unrecognized_md:"未识别 Markdown",invalid_segments:"分段异常",body_conflicts:"正文冲突",too_large:"文件过大",unsafe_path:"路径异常"};
+const noteLabels={ocr_unmatched:"识别稿未匹配",ocr_empty:"识别稿为空",not_local:"非本地缺项，跳过",partial_pages:"来源含分页片段，请核对范围",reference_skipped:"对照清单异常",date_unknown:"因日期未知排除",absent:"选单未匹配",invalid_rows:"标识缺失或冲突",unrecognized_html:"未识别 HTML",unrecognized_md:"未识别 Markdown",invalid_segments:"分段异常",body_conflicts:"正文冲突",too_large:"文件过大",unsafe_path:"路径异常"};
 for(const [k,label] of Object.entries(noteLabels)){
   const value=(info.excluded?.[k]||0)+(info.notes?.[k]||0);
   if(value)notice.push(label+" "+value+" 条。");
@@ -206,6 +213,10 @@ if(info.coverage)set("scopeNote",$("scopeNote").textContent+" 按对照清单逐
 const badges={absent:["本地未匹配","bad"],ready:["可读","good"],done:["已归档","good"],warn:["已归档，需核对","wait"],queued:["待处理","active"],
   retry:["待重试","wait"],failed:["失败","bad"],skipped:["非图文","wait"],blocked:["暂停处理","wait"],
   deleted:["不可访问",""],check:["待核对","wait"],other:["仅其他格式",""],unindexed:["登记失败","bad"]};
+const attempts={unseen:"未读取",pending:"待处理",failed:"读取失败",missing:"缺失",partial:"部分可用",daily:"日累计",
+  empty:"为空",unavailable:"读取异常",too_large:"超限",ambiguous:"候选不唯一",stale:"旧版待核",mismatch:"标识冲突"};
+const bodyWarning=r=>saved(r)&&r.lastBody&&attempts[r.lastBody]&&r.lastBody!=="unseen";
+const metricsWarning=r=>["failed","pending"].includes(r.lastMetrics);
 const linkNames={long:"长链",short:"短链",partial:"标识链接",none:"缺失"};
 const columns=[["文章标题",""],["发布日期","date"],["链接","link"],[audit?"正文状态":"处理结果","status"],["阅读","num"],["点赞","num"]];
 if(live)columns.push(["HTML / 耗时","detail"]);
@@ -220,6 +231,9 @@ const tabs=[
   ["link","缺链接",r=>!r.url],
   ["unknown","日期未知",r=>!r.published],
   ["word","缺同名 Word",r=>r.noWord],
+  ["ocr","附图片识别稿",r=>r.ocr],
+  ["bodyIssue","正文更新待核",bodyWarning],
+  ["metricsIssue","互动更新待核",metricsWarning],
   ["read","缺阅读",r=>!r.read],
   ["like","缺点赞",r=>!r.like]
 ].filter(([key,,fn])=>["all","review","saved"].includes(key)||rows.some(fn));
@@ -302,6 +316,7 @@ function update(){
     if(key===active)filtered=subset;
   }
   set("hits","共 "+number(filtered.length)+" 篇");$("csv").disabled=!filtered.length;
+  $("bizList").disabled=!filtered.some(r=>validBiz(r.biz));
   $("pick").disabled=!filtered.length||filtered.some(r=>!r.id);
   if(filtered.length&&$("pick").disabled)msg.push("存在无法核实的文章标识，请用 CSV 核对。");
   $("message").hidden=!msg.length;set("message",msg.join(" "));
@@ -318,7 +333,10 @@ function render(){
     const first=td(),title=node(r.url?"a":"span",r.title||"无标题","article-title");
     if(r.url){title.href=r.url;title.target="_blank";title.rel="noreferrer noopener";title.title="打开原文"}
     first.append(title);
-    const meta=[accounts.size>1?accounts.get(r.biz||unknown):"",r.author,r.chars!=null?number(r.chars)+" 字符":"",r.noWord?"缺同名 Word":""].filter(Boolean);
+    const meta=[accounts.size>1?accounts.get(r.biz||unknown):"",r.author,r.chars!=null?number(r.chars)+" 字符":"",r.noWord?"缺同名 Word":"",
+      r.ocr?"附图片识别稿":"",bodyWarning(r)?"本次正文"+attempts[r.lastBody]+"，保留原稿":"",
+      metricsWarning(r)?"本次互动"+attempts[r.lastMetrics]+(r.read||r.like?"，保留旧值":""):"",
+      r.lastMetrics==="daily"?"另有日累计统计":""].filter(Boolean);
     if(meta.length)first.append(node("div",meta.join(" · "),"meta"));
     td().append(node("span",r.published.slice(0,10)||"未知",r.published?"":"dim"));
     td().append(node("span",linkNames[r.link],r.url?"":"dim"));
@@ -339,6 +357,10 @@ function download(filename,content,type){
   link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+$("bizList").onclick=()=>{
+  const accounts=[...new Set(filtered.map(r=>r.biz).filter(validBiz))];
+  if(accounts.length)download("wxarch-公众号-"+accounts.length+".txt",accounts.join("\n")+"\n","text/plain;charset=utf-8");
+};
 $("pick").onclick=()=>download("wxarch-选单-"+filtered.length+".json",
   JSON.stringify({format:"wxarch.selection.v1",ids:filtered.map(r=>r.id)}),"application/json");
 $("csv").onclick=()=>{
@@ -347,9 +369,10 @@ $("csv").onclick=()=>{
     if(/^\s*[=+\-@＝＋－＠]/.test(v))v="'"+v;
     return '"'+v.replaceAll('"','""')+'"';
   };
-  const output=[["公众号","biz","标题","作者","发布时间","原文链接","链接类型","核对结果","阅读量","点赞","正文字符数","缺同名Word","HTML 字节估算","耗时秒","处理时间","文章标识"]];
+  const output=[["公众号","biz","标题","作者","发布时间","原文链接","链接类型","核对结果","阅读量","点赞","正文字符数","缺同名Word","HTML 字节估算","耗时秒","处理时间","文章标识","最近正文读取","最近互动读取","附图片识别稿"]];
   for(const r of filtered)output.push([r.account||r.biz,r.biz,r.title,r.author,r.published,r.url,linkNames[r.link],
-    r.result==="check"?r.detail:badges[r.result][0],r.read,r.like,r.chars,r.noWord?"是":"",r.size,r.seconds,r.time,r.id]);
+    r.result==="check"?r.detail:badges[r.result][0],r.read,r.like,r.chars,r.noWord?"是":"",r.size,r.seconds,r.time,r.id,
+    attempts[r.lastBody]||r.lastBody,attempts[r.lastMetrics]||r.lastMetrics,r.ocr?"是":""]);
   download("wxarch-核对-"+filtered.length+".csv","\ufeff"+output.map(line=>line.map(cell).join(",")).join("\r\n"),"text/csv;charset=utf-8");
 };
 for(const id of ["account","range","q","since","until","n"])$(id).addEventListener("input",update);

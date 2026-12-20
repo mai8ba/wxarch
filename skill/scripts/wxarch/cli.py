@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -323,8 +324,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("status", help="查看已入库的公众号与文章进度")
     sp.add_argument("--biz", default=None)
     sp.set_defaults(func=_cmd_status)
-    from . import guide, reports, metrics
-    sp = sub.add_parser("guide", help="打开本地归档核对窗口，不联网或补采")
+    from . import guide, reports, metrics, ocr, observations, sync, search_index, maintenance, local_service, publishers
+    sync.register(sub)
+    observations.register(sub)
+    ocr.register(sub)
+    search_index.register(sub)
+    maintenance.register(sub)
+    local_service.register(sub)
+    publishers.register(sub)
+    sp = sub.add_parser("guide", help="打开归档工作台，默认只读本机，可选择授权来源同步")
     sp.add_argument("source", nargs="?", help="可选的本地文件或目录")
     sp.set_defaults(func=guide.show)
     reports.register(sub)
@@ -335,12 +343,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    def failed(status):
+        if (args.cmd in ("sync","fetch") and not args.plan
+                and (config.ROOT/"data"/"wxarch.db").is_file()):
+            from .local_service import event
+            event(args.cmd,status)
     try:
         return int(args.func(args) or 0)
     except KeyboardInterrupt:
+        failed("cancel")
         print("\n已中断")
         return 130
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError, OSError, sqlite3.Error) as exc:
+        failed("error")
         print(f"错误：{exc}")
         return 1
 

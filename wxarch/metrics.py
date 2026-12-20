@@ -80,7 +80,15 @@ def apply_stats(biz, stats, write=False, observed=None):
             raise RuntimeError("该 biz 无文章，请核对账号和资料根目录。")
         matches, note = match_title(stats,rows)
         if write:
+            from .observations import log_values, remember_before
             for r,vals in matches:
+                remember_before(con, biz, r["mid"], r["idx"])
+                log_values(con, f"{biz}:{r['mid']}:{r['idx']}", biz, "界面标题匹配", observed, vals, "import")
+                prior = con.execute("SELECT metrics_at FROM articles WHERE biz=? AND mid=? AND idx=?",
+                                    (biz,r["mid"],r["idx"])).fetchone()
+                if prior and prior[0] and prior[0] > observed:
+                    note["older_skipped"] = note.get("older_skipped",0)+1
+                    continue
                 data = {"metric_source":"界面标题匹配", "metrics_at":observed} if "read_num" in vals else {}
                 for k,raw in vals.items():
                     kind,n = metric(raw)

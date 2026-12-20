@@ -2,7 +2,7 @@
 name: wechat-mp-batch-download
 display_name: 公众号批量下载
 display_name_en: WeChat Official Account Batch Downloader
-version: 1.2.0
+version: 1.3.0
 description: 微信公众号文章归档、跨号检索、完整性核对与条件导出。用户提供文章链接、公众号、旧工具 HTML 文件夹或链接清单，要下载可访问的历史文章、备份成 Markdown/HTML/PDF/Word、搜索本地正文、按阅读量和日期筛选、整理 Excel/CSV 或制作离线资料库时使用。
 ---
 
@@ -208,3 +208,4 @@ archive/xxxx_MDYxMQ/
 9. **`--pdf-only` / `--pdf` 慢且吃磁盘**：每个 PDF 都要起一次本机 Edge/Chrome 无头实例（约 15 秒/篇，10MB 左右/篇）；找不到 Edge/Chrome 会直接失败。并发用 `--workers 3~4` 即可，别再高；1000+ 篇的号先确认磁盘与耗时（4~5 小时 / 10GB+），必要时先抓纯 MD。`--md-only` 与 `--pdf-only` 同时传时以 md-only 为准。
 10. **Word 导出** 需要 pandoc 或 `requirements-word.txt`。可指定 WXARCH_PANDOC。补做其他格式时使用独立项目目录，保留旧归档及状态，避免直接改写整号数据库记录。
 11. **阅读量口径** 保留 0、缺失、约数和下界的差别。严格大于 5000 可纳入 5001 和 10万+，5000+ 以及 1.2万 等待核对。无指标时报告未采集，不能断言没有高阅读文章。
+

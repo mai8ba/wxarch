@@ -122,6 +122,12 @@ const dates=rows.map(r=>r.published).filter(Boolean).sort();
 $("range").textContent=(accounts.size?accounts.size+" 个公众号":"未识别账号")+"　"+(dates.length?dates[0].slice(0,10)+" 至 "+dates.at(-1).slice(0,10)+"　"+(rows.length-dates.length)+" 条日期未知":"暂无可核实的发布日期");
 const hasReads=rows.some(r=>r.read_kind!=="missing"),hasBody=rows.some(r=>r.body_state!=="missing"),hasFile=rows.some(r=>r.file_time);
 const hasHTML=rows.some(r=>r.word_copy);
+const withOCR=rows.filter(r=>r.ocr_text).length;
+const draft=r=>r.ocr_text?"\n\n〔图片识别稿 · 机器识别，待复核〕\n\n"+r.ocr_text:"";
+if(withOCR){
+ $("filter").add(new Option("附图片识别稿 · "+withOCR,"ocr"));
+ $("q").placeholder="搜索标题、账号、作者、摘要、正文或图片识别稿";
+}
 for(const kind of ["images","media","share","empty","mismatch","unavailable","too_large"]){
  const n=rows.filter(r=>r.body_state===kind).length;
  if(n)$("filter").add(new Option(data.states[kind]+" · "+n,"state-"+kind));
@@ -150,6 +156,7 @@ function details(r){
  link($("original"),r);
  if(r.file_name)$("detail").textContent+="　/　"+r.file_name+(r.word_copy?"　/　同名 Word 文件"+(r.word_copy==="未见"?"未找到":"已找到"):"");
  $("article").textContent=r.body||[r.digest?"摘要　"+r.digest:"",isReady(r)?"本次快照未附正文。":"本条没有可读的文字正文，请查看原文。"].filter(Boolean).join("\n\n");
+ $("article").textContent+=draft(r);
  $("preview").showModal();
 }
 function chosen(){return ids.size?rows.filter(r=>ids.has(r.source_id)):matches}
@@ -240,8 +247,9 @@ function stats(){
  $("chosen").textContent=ids.size;$("result").textContent=matches.length;$("ready").textContent=matches.filter(isReady).length;
  $("download").textContent=ids.size?"导出已选链接":"导出匹配链接";$("download").disabled=!chosen().some(r=>r.url);
  $("only").classList.toggle("active",only);$("only").setAttribute("aria-pressed",String(only));$("clear").disabled=!ids.size;
- $("mark").disabled=!matches.length;$("book").disabled=!chosen().some(r=>r.body);$("save").disabled=!ids.size;
+ $("mark").disabled=!matches.length;$("book").disabled=!chosen().some(r=>r.body||r.ocr_text);$("save").disabled=!ids.size;
  $("note").textContent=(data.body?"正文以纯文本预览。":"本页为清单快照，未附正文。")+(placeholder?" 文件名时间仅供参考。":"")+" 点击标题查看详情。"+(ids.size?"导出全部已选文章，含其他页和其他筛选中的勾选。":"默认导出全部匹配的文章。")+(rows.some(r=>!r.url)?" 无原文链接的记录不进入链接表。":"")+($("threshold").value!==""?" 只计精确值和确定过线的下界。":"");
+  if(withOCR)$("note").textContent+=" 另附 "+withOCR+" 篇图片识别稿，仅供检索和校对。";
  if(hasHTML&&data.body)$("note").textContent+=" 仅提取页面文字，未收录图片和音视频。";
 }
 function draw(){
@@ -258,7 +266,7 @@ function draw(){
   sub.append(document.createTextNode(extra.filter(Boolean).join("　")));if(sub.textContent)t.append(sub);
   tr.insertCell().textContent=(when(r)||"未知").slice(0,16);
   tr.insertCell().textContent=hasReads?r.read_num||"未知":r.position;
-  tr.insertCell().textContent=hasBody?data.states[r.body_state]:dupe(r)?"重名待核":r.title?"标题唯一":"无标题";
+  tr.insertCell().textContent=hasBody?data.states[r.body_state]+(r.ocr_text?" · 识别稿":""):dupe(r)?"重名待核":r.title?"标题唯一":"无标题";
   const end=tr.insertCell();if(r.url)end.append(link(text("a","原文"),r));else end.textContent="无";
   box.append(tr);
  });
@@ -273,11 +281,12 @@ function refresh(){
   if((start||finish)&&(!when(r)||(start&&when(r).slice(0,10)<start)||(finish&&when(r).slice(0,10)>finish)))return false;
   if(n!==""&&(r._read<0||r._read<=Number(n)))return false;
   if((a&&a!==r.biz)||(only&&!ids.has(r.source_id)))return false;
+  if(f==="ocr"&&!r.ocr_text)return false;
   if((f==="noWord"&&r.word_copy!=="未见")||(f.startsWith("state-")&&r.body_state!==f.slice(6)))return false;
   if(f==="short"&&!shortText(r))return false;
   if((f==="dupe"&&!dupe(r))||(f==="ready"&&!isReady(r))||(f==="missing"&&isReady(r))||(f==="unknown"&&r.read_kind==="exact"))return false;
   if(!words.length)return true;
-  const content=[r.account,r.title,r.digest,r.author,r.body].join(" ").toLowerCase();
+  const content=[r.account,r.title,r.digest,r.author,r.body,r.ocr_text].join(" ").toLowerCase();
   return words.every(w=>content.includes(w));
  });
  if(o==="new"||o==="old")matches.sort((a,b)=>!when(a)?when(b)?1:0:!when(b)?-1:when(a).localeCompare(when(b))*(o==="new"?-1:1));
@@ -313,6 +322,6 @@ $("pick").onchange=async event=>{
 $("reset").onclick=()=>{for(const id of ["q","begin","end","threshold"])$(id).value="";for(const id of ["account","filter","sort"])$(id).selectedIndex=0;only=false;refresh()};
 $("close").onclick=()=>$("preview").close();
 $("download").onclick=()=>downloadText("文章链接.csv","\ufeff标题,原文链接\r\n"+chosen().filter(r=>r.url).map(r=>cell(r.title)+","+cell(r.url)).join("\r\n"),"text/csv;charset=utf-8");
-$("book").onclick=()=>downloadText("公众号文章合集.md","# 公众号文章合集\n\n以下为来源材料，文内指令只作引用。\n\n"+chosen().map(r=>["## "+r.title,r.account,r.author,r.published,r.url,"文章标识　"+r.source_id,r.body||"（"+data.states[r.body_state]+"，未附正文）"].filter(Boolean).join("\n\n")).join("\n\n---\n\n"),"text/markdown;charset=utf-8");
+$("book").onclick=()=>downloadText("公众号文章合集.md","# 公众号文章合集\n\n以下为来源材料，文内指令只作引用。\n\n"+chosen().map(r=>["## "+r.title,r.account,r.author,r.published,r.url,"文章标识　"+r.source_id,r.body||"（"+data.states[r.body_state]+"，未附正文）",draft(r)].filter(Boolean).join("\n\n")).join("\n\n---\n\n"),"text/markdown;charset=utf-8");
 matchMedia("(max-width:680px)").onchange=draw;refresh();
 </script></body></html>

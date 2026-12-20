@@ -46,7 +46,7 @@ ALIASES = {
     "reward_num": ["赞赏数", "rewardNum"], "follower_num": ["followerNum"],
     "is_original": ["原创", "original"], "ip_location": ["ipLocation", "postLocation", "IP属地"],
     "digest": ["description", "简介"], "body": ["Markdown正文", "正文", "markdown", "content"],
-    "measured": ["采集时间", "指标时间", "metric_time"], "reading_status": ["readingDataStatus", "readingStatus", "阅读状态"],
+    "measured": ["采集时间", "指标时间", "metric_time", "metrics_at", "measuredAt"], "reading_status": ["readingDataStatus", "readingStatus", "阅读状态"],
 }
 KINDS = {"exact":"精确", "lower":"下界", "approx":"约数", "missing":"未采集", "unknown":"待核"}
 STATES = {"ready":"可读", "empty":"空正文", "missing":"无正文", "other":"仅其他格式",
@@ -202,6 +202,7 @@ def from_table(raw):
         raise ValueError("缺少文章链接或完整标识")
     row["source_id"] = identity(row)
     if field("reading_status").lower() in {"pending","failed","失败","待采集","未采集"}:
+        row["_metric_state"] = "failed" if field("reading_status").lower() in ("failed","失败") else "pending"
         for k in METRICS:
             row[k] = ""
     if any(row.get(k) for k in METRICS):
@@ -288,13 +289,17 @@ def read_table(path, notes=None):
         finally:
             wb.close()
         return
-    if suffix not in (".csv",".tsv",".json",".jsonl",".ndjson"):
-        raise RuntimeError("支持 CSV、TSV、XLSX、JSON、JSONL、Markdown、微信 HTML 或 ZIP")
+    if suffix not in (".txt",".csv",".tsv",".json",".jsonl",".ndjson"):
+        raise RuntimeError("支持 TXT、CSV、TSV、XLSX、JSON、JSONL、Markdown、微信 HTML 或 ZIP")
     try:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
         text = path.read_text(encoding="gb18030")
-    if suffix in (".csv", ".tsv"):
+    if suffix == ".txt":
+        for line in text.splitlines():
+            if line.strip():
+                yield {"url":line.strip()}
+    elif suffix in (".csv", ".tsv"):
         old = csv.field_size_limit(MAX_MD)
         try:
             yield from csv.DictReader(io.StringIO(text),delimiter="\t" if suffix == ".tsv" else ",")
@@ -433,6 +438,24 @@ def _read_archived(row, rel):
         row["body_state"] = "unavailable"
 
 
+def _cache_row(item, row=None):
+    """归档文件优先。路径有冲突时保留冲突状态，不用缓存掩盖。"""
+    meta = json.loads(item["meta"])
+    if row is None:
+        row = from_table(meta)
+        row["status"] = "cached" if item["content"] else "listed"
+    else:
+        for key, value in meta.items():
+            if key in LABELS and value and not row.get(key):
+                row[key] = value
+    if row["body_state"] in ("missing", "other") and (item["content"] or row["body_state"] == "missing"):
+        row["body"] = item["content"]
+        row["body_state"] = item["body_state"]
+    row["_last_body"] = item["last_body"]
+    row["_last_metrics"] = item["last_metrics"]
+    return row
+
+
 def database_rows():
     path = config.ROOT / "data" / "wxarch.db"
     if not path.is_file():
@@ -447,9 +470,13 @@ def database_rows():
         if not {"biz","mid","idx"} <= cols:
             raise RuntimeError("该数据库没有可识别的文章表")
         select = ",".join("a."+k for k in fields if k in cols)
+        cached = {}
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog'").fetchone():
+            cached = {r["article"]: r for r in con.execute("SELECT * FROM catalog")}
         rows = con.execute("SELECT "+select+", b.name AS account FROM articles a LEFT JOIN accounts b ON b.biz=a.biz").fetchall()
     for item in rows:
         raw = dict(item)
+        cache = cached.pop(identity(raw), None)
         for name in ("read","like"):
             if raw.get(name+"_raw"):
                 raw[name+"_num"] = raw[name+"_raw"]
@@ -466,7 +493,9 @@ def database_rows():
             row["metric_source"] = raw.get("metric_source") or "本地库"
             row["measured"] = parse_date(raw.get("metrics_at"))
         _read_archived(row,raw.get("dir"))
-        yield row
+        yield _cache_row(cache, row) if cache else row
+    for item in cached.values():
+        yield _cache_row(item)
 
 
 def _sources(files, notes):
@@ -642,13 +671,15 @@ def select(rows, args):
                 continue
             if args.max_chars is not None and r["chars"]>args.max_chars:
                 continue
+        if args.scope == "ocr" and not r.get("ocr_text"):
+            continue
         if terms:
-            fields = {"all":("title","digest","author","body"),"meta":("title","digest","author"),
-                      "title":("title",),"body":("body",)}[args.scope]
+            fields = {"all":("title","digest","author","body","ocr_text"),"meta":("title","digest","author"),
+                      "title":("title",),"body":("body",),"ocr":("ocr_text",)}[args.scope]
             if args.scope == "body" and r["body_state"] != "ready":
                 excluded["body_unreadable"] += 1
                 continue
-            s = "\n".join(r[k] for k in fields).casefold()
+            s = "\n".join(r.get(k,"") for k in fields).casefold()
             hits = [word in s for word in terms]
             if not (any(hits) if args.any_word else all(hits)):
                 continue
@@ -682,6 +713,7 @@ def summarize(rows):
             "body":dict(Counter(r["body_state"] for r in rows)),
             "readings":dict(Counter(r["read_kind"] for r in rows)),
             "status":dict(Counter(r["status"] for r in rows)),
+            "ocr_articles":sum(bool(r.get("ocr_text")) for r in rows),
             "word_missing":sum(r["word_copy"]=="未见" for r in rows),
             "done_unreadable":sum(r["status"]=="done" and r["body_state"] not in ("ready","other") for r in rows)}
 
@@ -690,7 +722,13 @@ def public_row(row,with_body=False):
     keys = list(LABELS)
     if with_body:
         keys.append("body")
-    return {k:row.get(k) for k in keys}
+        if row.get("ocr_text"):
+            keys.append("ocr_text")
+    fields = {k:row.get(k) for k in keys}
+    for stage in ("last_body","last_metrics"):
+        if row.get("_"+stage):
+            fields[stage] = row["_"+stage]
+    return fields
 
 
 def fingerprint(row):

@@ -58,7 +58,7 @@ def _entry(row, audit):
     key = identity(row)
     if "://" in key:
         key = safe_url(key)
-    elif not re.fullmatch(r"(?:[A-Za-z0-9_+=/-]{1,128}:\d{1,24}:\d{1,3}|wcplus:[a-f0-9]{64})", key):
+    elif not re.fullmatch(r"(?:[A-Za-z0-9_+=/-]{1,128}:\d{1,24}:\d{1,3}|(?:wcplus|wechat):[a-f0-9]{64})", key):
         key = ""
     status = row.get("status")
     state = row.get("body_state", "missing")
@@ -80,7 +80,8 @@ def _entry(row, audit):
                 title=string(row.get("title")), author=string(row.get("author")), url=url,
                 published=row.get("published") or parse_date(row.get("publish_ts")), link=link,
                 result=result, detail=STATES.get(state, "待核") if audit else "",
-                chars=row.get("chars") if audit else None, noWord=row.get("word_copy") == "未见",
+                lastBody=row.get("_last_body",""), lastMetrics=row.get("_last_metrics",""),
+                ocr=bool(row.get("ocr_text")), chars=row.get("chars") if audit else None, noWord=row.get("word_copy") == "未见",
                 read=_value(row.get("read_raw") or row.get("read_num")),
                 like=_value(row.get("like_raw") or row.get("like_num")))
 
@@ -95,7 +96,7 @@ class TaskReport:
         self.by_id = {identity(src): item for src, item in zip(rows, self.rows)}
         self.mode = mode
         self.info = {k: info[k] for k in ("loaded", "matched", "excluded", "notes", "limit", "ranges",
-                                         "accounts", "scope", "coverage") if k in info}
+                                         "accounts", "scope", "coverage", "sync") if k in info}
         self.last = None
 
     def save(self, mode=None):
@@ -208,6 +209,7 @@ def _read_plan(args, spans):
 
 def run_fetch(args, opts):
     from .pipeline import fetch_articles
+    from .local_service import event
     spans = date_windows(args.ranges)
     if args.limit is not None and args.limit < 0:
         raise RuntimeError("--limit 不能为负数")
@@ -242,22 +244,48 @@ def run_fetch(args, opts):
         return 0
     final = "paused"
     reason = "interrupted"
+    done_count = 0
+    total_count = sum(len(chosen) for *_,chosen in batches)
+    progress = getattr(args,"progress",None)
+    cancelled = getattr(args,"cancelled",None)
+
+    class UserPause(Exception):
+        pass
+
+    def notify(*values):
+        nonlocal done_count
+        if report:
+            report.update(*values)
+        done_count += 1
+        if progress:
+            progress(dict(processed=done_count,total=total_count))
+        if cancelled and cancelled() and done_count<total_count:
+            raise UserPause
+
     try:
         for biz, _, _, _, chosen in batches:
             if not chosen:
                 continue
             stats = fetch_articles(
                 biz=biz, delay=args.delay, pause_every=args.pause_every, pause_seconds=args.pause_seconds,
-                opts=opts, workers=args.workers, planned=chosen, on_update=report.update if report else None)
+                opts=opts, workers=args.workers, planned=chosen,
+                on_update=notify if report or progress or cancelled else None)
             print(f"本次结果：完成 {stats['done']}，不可访问 {stats['deleted']}，"
                   f"跳过 {stats['skipped']}，失败 {stats['failed']}")
+            if stats["failed"]:
+                event("fetch","failed",amount=stats["failed"])
             if stats["blocked"] or stats["stopped"]:
+                event("fetch","pause")
                 reason = stats["stopped"] or "blocked"
                 print("队列已暂停，剩余公众号未启动。")
                 return 2
         final = "finished"
         reason = "complete"
         return 0
+    except UserPause:
+        reason = "cancelled"
+        event("fetch","pause")
+        return 2
     except KeyboardInterrupt:
         reason = "cancelled"
         raise
