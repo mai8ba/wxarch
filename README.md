@@ -2,6 +2,17 @@
 
 给一个公众号文章链接，把文章抓下来存成 **HTML + Markdown**（可选 PDF / Word）的本地归档工具。纯本地运行，数据都落在当前目录。
 
+## 1.5.3 macOS 整号通道（无需 Windows 内存提取）
+
+macOS 上补了四条拿「整号文章清单」的路（默认只读，加 `--apply` 才写库；都不动系统全局代理）：
+
+- `import-album <文章链接>`：免登录合集通道，从文章页提取 `album_id` 翻合集
+- `import-macfull --cred <mp.json>`：真实微信凭证调 `/mp/author` 游标分页拉全量（实测 878 篇 / 31 页）
+- `mac-login`：无界面采集——本地 HTTPS 代理 + **PAC 域名白名单**（只拦 `mp.weixin.qq.com`，其他走原代理/VPN）+ 文章页注入读凭证 → 自动拉全量，退出/异常自动还原代理（实测跑通）
+- `import-weread`：微信读书通道（需 Chrome 调试端口并登录微信读书）
+
+另外修复了图文/图片类页面（正文在 `content_noencode`）被误判成「视频/分享类」跳过的问题。详见 `skill/SKILL.md` 的 Gotchas 13–22。
+
 ## 1.2.0 归档核对与任务预览
 
 PowerShell 请使用 `wxarch.ps1` 直接传递含 & 的文章长链接。若系统不能运行脚本，可在项目根目录用 `python -m wxarch`。
@@ -105,6 +116,7 @@ python tools\harvest_mem.py --biz <__biz> --out links.txt
 |---|---|---|
 | `probe` / `fetch-url` / `import` / `fetch`（`--md-only` / `--pdf-only` / `--docx-only`） | ✅ 实测 | ✅ 代码通用：PDF 会在 `/Applications` 下找 Chrome/Edge/Chromium，Word 用 `pypandoc-binary`；macOS 真机未实测 |
 | 整号链接：`harvest_mem.py`（微信进程内存） | ✅ 实测 | ❌ 不适用：依赖 Windows 进程内存 API；在 macOS 运行会给出提示并返回退出码 2 |
+| 整号链接（macOS 专属）：`import-album` / `import-macfull` / `mac-login` / `import-weread` | — | ✅ `mac-login`、`import-macfull` 实测跑通；`import-album` 免登录合集；`import-weread` 需微信读书登录 |
 | 整号链接：`capture` + `list`（getmsg 凭证） | ⚠️ 微信 4.2+ 新版主页不走系统代理，实测无效 | ⚠️ 可试：需手动设系统代理 + 信任根证书；微信 Mac 是否放行未实测 |
 | 系统代理自动切换 | ✅ `wxarch proxy on/off` | ⚠️ 手动：系统设置 → 网络 → 代理 → HTTP/HTTPS = `127.0.0.1:8899` |
 | 根证书安装 | `wxarch cert --install`（certutil） | `wxarch cert --install`（PEM→DER + `security add-trusted-cert` 到登录钥匙串） |
