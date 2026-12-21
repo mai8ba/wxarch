@@ -16,10 +16,6 @@ import os
 import re
 import sys
 import time
-from pathlib import Path
-
-# 允许从项目外运行脚本，复用本仓库的离线指标解析。
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 

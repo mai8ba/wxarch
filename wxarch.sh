@@ -2,13 +2,6 @@
 # 在调用者项目目录运行，不切换数据根目录。
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [[ -z "${WXARCH_PYTHON:-}" ]]; then
-  if [[ -x "$HERE/.venv/bin/python" ]]; then
-    WXARCH_PYTHON="$HERE/.venv/bin/python"
-  elif [[ -x "$HERE/.venv/Scripts/python.exe" ]]; then
-    WXARCH_PYTHON="$HERE/.venv/Scripts/python.exe"
-  fi
-fi
 case "$(uname -s)" in
   MINGW*|MSYS*)
     export PYTHONPATH="$(cygpath -m "$HERE")${PYTHONPATH:+;$PYTHONPATH}"

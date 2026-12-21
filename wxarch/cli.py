@@ -22,14 +22,14 @@ def _cmd_capture(args) -> int:
 
 def _macos_cert_command(cert: Path, der: Path, keychain: Path) -> list[str]:
     """macOS 导入根证书的命令（PEM 需先转 DER，由调用方完成）。"""
-    return ["security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", str(keychain), str(der)]
+    return ["security", "add-trusted-cert", "-r", "trustRoot", "-k", str(keychain), str(der)]
 
 
 def _cmd_cert(args) -> int:
     cert = Path.home() / ".mitmproxy" / "mitmproxy-ca-cert.cer"
     print(f"mitmproxy 根证书：{cert}")
     if not cert.exists():
-        print("证书还不存在：先运行一次 `wxarch capture`（会自动生成），再回来安装。")
+        print("证书还不存在：先运行一次 `wxarch capture` 或 `wxarch mac-login`（会自动生成），再回来安装。")
         return 1
     system = platform.system()
     if system == "Darwin":
@@ -54,7 +54,7 @@ def _cmd_cert(args) -> int:
             r = subprocess.run(cmd, capture_output=True, text=True)
             if r.returncode:
                 print(f"导入失败（returncode={r.returncode}）：{(r.stderr or '').strip()[:300]}")
-                print(f"可手动执行：security add-trusted-cert -d -r trustRoot -k {keychain} {der}")
+                print(f"可手动执行：security add-trusted-cert -r trustRoot -k {keychain} {der}")
             else:
                 print("已导入登录钥匙串并设为受信任根证书；重启微信后再试抓包。")
             return 0 if r.returncode == 0 else 1
@@ -185,6 +185,53 @@ def _cmd_import(args) -> int:
     return 0
 
 
+def _cmd_import_weread(args) -> int:
+    """macOS：用微信读书通道拿全量文章清单（只读默认，--apply 才写库）。"""
+    if platform.system() != "Darwin":
+        print("import-weread 是 macOS 通道；Windows 请用 capture + list 拿全量链接。")
+        return 1
+    from . import weread
+    if args.action == "probe":
+        return weread.probe()
+    # 兼容不带子命令直接调用：补默认参数
+    pages = getattr(args, "pages", 1)
+    out = getattr(args, "out", None)
+    apply = getattr(args, "apply", False)
+    no_resolve = getattr(args, "no_resolve", False)
+    resolve_timeout = getattr(args, "resolve_timeout", 20.0)
+    return weread.run(
+        pages=pages, out=out, apply=apply,
+        resolve_timeout=resolve_timeout, no_resolve=no_resolve,
+    )
+
+
+def _cmd_import_macfull(args) -> int:
+    """macOS：用真实微信凭证调 /mp/author 拉整号全量（只读默认，--apply 才写库）。"""
+    from . import macfull
+    return macfull.run(
+        cred_file=args.cred, out=args.out, apply=args.apply,
+        delay=args.delay, max_pages=args.max_pages,
+    )
+
+
+def _cmd_import_album(args) -> int:
+    """免登录合集通道：从一篇文章找全部合集，翻出全量清单（只读默认）。"""
+    from . import album
+    return album.run(
+        article_url=args.url, biz=args.biz, out=args.out, apply=args.apply,
+        delay=args.delay,
+    )
+
+
+def _cmd_mac_login(args) -> int:
+    """[macOS] 无界面采凭证：PAC 只拦 mp.weixin.qq.com，读文章页凭证后自动拉全量。"""
+    from . import maclogin
+    return maclogin.run(
+        port=args.port, timeout=args.timeout, apply=args.apply, out=args.out,
+        fetch_md=args.fetch_md, no_proxy=args.no_proxy,
+    )
+
+
 def _cmd_probe(args) -> int:
     """不落盘，只解析一篇文章链接：拿标题、公众号名、__biz 等。"""
     import json as _json
@@ -305,6 +352,47 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("import", help="导入文章清单（TXT / JSON / CSV / TSV / XLSX / JSONL / 旧下载记录）")
     sp.add_argument("file", help="文件路径")
     sp.set_defaults(func=_cmd_import)
+
+    sp = sub.add_parser("import-weread", help="[macOS] 用微信读书通道拿公众号全量文章清单")
+    iw = sp.add_subparsers(dest="action")
+    iw.add_parser("probe", help="免费探测微信读书登录态与 Chrome 调试端口，不抓文章")
+    fetch_iw = iw.add_parser("fetch", help="抓清单并解析成长链（默认只读，不写库）")
+    fetch_iw.add_argument("--pages", type=int, default=1,
+                          help="每个号翻几页；1 页≈20 次群发≈70-80 篇（默认 1）")
+    fetch_iw.add_argument("--out", default=None, help="清单输出路径（默认 <项目>/weread_links.json）")
+    fetch_iw.add_argument("--apply", action="store_true", help="确认后写入 wxarch 数据库（默认只生成清单）")
+    fetch_iw.add_argument("--no-resolve", action="store_true",
+                          help="跳过短链→长链解析（更快，但短链无法直接入库）")
+    fetch_iw.add_argument("--resolve-timeout", type=float, default=20.0,
+                          help="解析单条短链的超时秒数（默认 20）")
+    sp.set_defaults(func=_cmd_import_weread, action="fetch")
+
+    sp = sub.add_parser("import-macfull", help="[macOS] 用真实微信凭证拉整号全量文章列表")
+    sp.add_argument("--cred", required=True,
+                    help="凭证 JSON 路径（mp.json 或含 author_id/cookie 等字段的 JSON）")
+    sp.add_argument("--out", default=None, help="清单输出路径（默认 <项目>/macfull_links.json）")
+    sp.add_argument("--apply", action="store_true", help="确认后写入 wxarch 数据库（默认只生成清单）")
+    sp.add_argument("--delay", type=float, default=0.8, help="翻页间隔秒数（默认 0.8，防风控）")
+    sp.add_argument("--max-pages", type=int, default=2000, help="最多翻多少页（默认 2000）")
+    sp.set_defaults(func=_cmd_import_macfull)
+
+    sp = sub.add_parser("import-album", help="[免登录] 从一篇文章找全部合集，翻出整号文章清单")
+    sp.add_argument("url", help="该公众号任意一篇文章链接（用来发现合集 ID）")
+    sp.add_argument("--biz", default=None, help="可选：指定 __biz（文章页已能自动识别）")
+    sp.add_argument("--out", default=None, help="清单输出路径（默认 <项目>/album_links.json）")
+    sp.add_argument("--apply", action="store_true", help="确认后写入 wxarch 数据库（默认只生成清单）")
+    sp.add_argument("--delay", type=float, default=0.3, help="翻页间隔秒数（默认 0.3）")
+    sp.set_defaults(func=_cmd_import_album)
+
+    sp = sub.add_parser("mac-login", help="[macOS] 无界面采凭证：只拦截微信域名，读文章页凭证后拉全量")
+    sp.add_argument("--port", type=int, default=8899, help="本地采集代理端口（默认 8899）")
+    sp.add_argument("--timeout", type=float, default=300, help="等待打开文章的秒数（默认 300）")
+    sp.add_argument("--out", default=None, help="清单输出路径（默认 <项目>/macfull_links.json）")
+    sp.add_argument("--apply", action="store_true", help="拉到清单后写入 wxarch 数据库")
+    sp.add_argument("--fetch-md", action="store_true", help="配合 --apply：导入后继续抓纯 MD 正文")
+    sp.add_argument("--no-proxy", action="store_true",
+                    help="不改系统代理（需你手动把 mp.weixin.qq.com 导到本地端口）")
+    sp.set_defaults(func=_cmd_mac_login)
 
     sp = sub.add_parser("fetch-url", help="不用凭证，直接下载单篇公开文章")
     sp.add_argument("url")

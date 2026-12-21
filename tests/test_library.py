@@ -13,7 +13,7 @@ from contextlib import redirect_stdout, redirect_stderr, closing
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from wxarch import cli, config, db, extract, importer, library, pipeline, urls, metrics
 
 

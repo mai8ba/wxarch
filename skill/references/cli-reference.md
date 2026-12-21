@@ -13,6 +13,11 @@
 | `harvest_mem.py --biz <biz> --out links.txt` | **从微信进程内存提取全量文章链接**（脚本在 scripts/，不在 wxarch 包内） | 见 SKILL.md Step 2 |
 | `harvest_stats_ui.py --biz <biz> --out stats_ui.json [--fill-db]` | **PageDown 翻微信主页 + UIA 采「阅读/赞」并按标题回填 DB**（仅 Windows，需 uiautomation/pyautogui） | 见 SKILL.md Step 2 / Step 4 |
 | `import <file>` | 导入清单及可识别的标题与发布时间，下载需有效微信长链接 | TXT、JSON、JSONL、CSV、TSV、XLSX、旧下载记录 |
+| `import-album <url>` | **[免登录] 从一篇文章找全部合集，翻出整号文章清单（只读出 `album_links.json`）** | `--biz` `--out 文件` `--apply` 写库 `--delay 0.3` |
+| `mac-login` | **[macOS] 无界面采集：本地代理+PAC 域名白名单（只拦 mp.weixin.qq.com），打开一篇文章即自动读凭证、拉全量；默认只读出 macfull_links.json** | `--port 8899` `--timeout 300` `--out 文件` `--apply` 写库 `--fetch-md` `--no-proxy` |
+| `import-weread probe` | **[macOS] 免费探测微信读书登录态与 Chrome 调试端口，不抓文章** | |
+| `import-weread fetch` | **[macOS] 微信读书通道拿全量清单，短链解析成长链；默认只读出 `weread_links.json`** | `--pages N` `--out 文件` `--apply` 写库 `--no-resolve` `--resolve-timeout 20` |
+| `import-macfull --cred <mp.json>` | **[macOS] 用真实微信凭证调 `/mp/author` 拉整号全量；默认只读出 `macfull_links.json`** | `--cred 文件` 必填 `--out 文件` `--apply` 写库 `--delay 0.8` `--max-pages 2000` |
 | `guide [文件或目录]` | 打开本机核对窗口 | Windows 可用 `scripts/wxarch-check.cmd` |
 | `audit [关键词]` | 逐篇核对清单、正文和阅读数据 | `--source` `--from-article` `--expected` `--report` `--strict` `--json` |
 | `search [关键词]` | 本地检索，默认展示 20 条 | `--scope body` `--any-word` `--with-body` `--json` |
@@ -72,6 +77,7 @@ archive/<公众号名>_<biz 后 6 位>/<YYYY-MM-DD_HHMM>_<标题>/
 | `WXARCH_HOME` | 数据根目录（默认当前工作目录） |
 | `WXARCH_DEBUG=1` | `capture` 时打印所有 `qq.com/weixin.com` 请求（域名+路径+参数名） |
 | `WXARCH_BROWSER` | 生成 PDF 的浏览器路径（默认找 Edge/Chrome） |
+| `WEREAD_TOOL_DIR` | `import-weread` 用：weread-mp-fetcher 的 `tool` 目录（默认 `~/.weread-mp-fetcher/tool`） |
 
 ## 自检（改代码后）
 

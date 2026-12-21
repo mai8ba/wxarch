@@ -152,6 +152,68 @@ def _classify_missing_page(html: str) -> ArticleError:
     return ArticleError("invalid", "页面里没有找到正文节点 #js_content")
 
 
+def _read_js_string(raw: str, key: str) -> str:
+    """从页面 JS 对象里读一个字符串字段并解转义（支持 \\xHH / \\uHHHH / 常见转义）。
+
+    适配「图文/图片类」页面：正文不在 #js_content，而在 window.cgiDataNew.content_noencode
+    （一个带 \\x0a、\\x3c 等转义的 JS 字符串）里。
+    """
+    m = re.search(r"(?<![\w])" + re.escape(key) + r"\s*:\s*", raw)
+    if not m:
+        return ""
+    i = m.end()
+    if i >= len(raw) or raw[i] not in "'\"":
+        return ""
+    quote = raw[i]
+    i += 1
+    buf: list[str] = []
+    esc = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v",
+           "0": "\0", "\\": "\\", "'": "'", '"': '"', "/": "/", "`": "`"}
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            if nxt == "x" and i + 3 < len(raw):
+                try:
+                    buf.append(chr(int(raw[i + 2:i + 4], 16)))
+                    i += 4
+                    continue
+                except ValueError:
+                    pass
+            if nxt == "u" and i + 5 < len(raw):
+                try:
+                    buf.append(chr(int(raw[i + 2:i + 6], 16)))
+                    i += 6
+                    continue
+                except ValueError:
+                    pass
+            buf.append(esc.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == quote:
+            break
+        buf.append(ch)
+        i += 1
+    return "".join(buf)
+
+
+def _fallback_content_el(doc, raw: str):
+    """无 #js_content 时，尝试从 cgiDataNew.content_noencode 提取正文（图文/图片类页面）。"""
+    txt = ""
+    for key in ("content_noencode", "content"):
+        txt = _read_js_string(raw, key)
+        if txt.strip():
+            break
+    if not txt.strip():
+        return None
+    try:
+        el = lxml.html.fragment_fromstring(txt, create_parent="div")
+    except (etree.ParserError, ValueError):
+        return None
+    el.set("id", "js_content")
+    return el
+
+
 def _decode_data_uri(src: str) -> bytes | None:
     try:
         header, payload = src.split(",", 1)
@@ -267,6 +329,13 @@ def extract_article(html: str, page_url: str = "") -> ParsedArticle:
         raise ArticleError("invalid", f"页面解析失败：{exc}")
 
     content_el = doc.get_element_by_id("js_content", None)
+    if content_el is None:
+        # 兼容「图文/图片类」新页面：正文在 cgiDataNew.content_noencode
+        content_el = _fallback_content_el(doc, raw)
+        if content_el is not None:
+            body_el = doc.find("body")
+            if body_el is not None:
+                body_el.append(content_el)
     if content_el is None:
         raise _classify_missing_page(raw)
 

@@ -2,7 +2,7 @@
 name: wechat-mp-batch-download
 display_name: 公众号批量下载
 display_name_en: WeChat Official Account Batch Downloader
-version: 1.3.0
+version: 1.5.3
 description: 微信公众号文章归档、跨号检索、完整性核对与条件导出。用户提供文章链接、公众号、旧工具 HTML 文件夹或链接清单，要下载可访问的历史文章、备份成 Markdown/HTML/PDF/Word、搜索本地正文、按阅读量和日期筛选、整理 Excel/CSV 或制作离线资料库时使用。
 ---
 
@@ -15,7 +15,16 @@ description: 微信公众号文章归档、跨号检索、完整性核对与条�
 - 适合归档自己有权保存的公开文章。列出清单条数、归档成功数、可读正文数和待核项目。只有在已核对上下边界、多图文、遗漏与失败后才能说明覆盖程度。
 - 不适用：需要登录才能看的内容；视频号视频/直播下载（视频/分享类文章会被记为 skipped）；批量转载/二次分发（版权归原作者，只建议归档自己有权留存的内容）。
 
-**平台差异**：Windows 支持全部流程（含内存取链接，实测）。macOS 上 `probe` / `fetch-url` / `import` / `fetch --md-only|--pdf-only|--docx-only` 均可用（PDF 自动找 `/Applications` 下的 Chrome/Edge/Chromium；Word 用 `pypandoc-binary`），但 **`harvest_mem.py` 只支持 Windows**（在 macOS 会提示并退出码 2）。macOS 整号链接获取：① 优先让用户提供链接清单（txt/JSON）后 `import`；② 试抓包：`wxarch cert --install` → 在「系统设置 → 网络 → 代理」手动设 HTTP/HTTPS = `127.0.0.1:8899` → `wxarch capture --no-proxy` → 微信 Mac 里打开目标号主页 → 抓到 getmsg 则 `list` → `fetch`，抓不到就回到 ①（微信 Mac 是否放行未实测）。启动脚本：Windows 用 `wxarch.cmd`，macOS 用 `./wxarch.sh` 或 `python3 -m wxarch`。
+**平台差异**：Windows 支持全部流程（含内存取链接，实测）。macOS 上 `probe` / `fetch-url` / `import` / `fetch --md-only|--pdf-only|--docx-only` 均可用（PDF 自动找 `/Applications` 下的 Chrome/Edge/Chromium；Word 用 `pypandoc-binary`），但 **`harvest_mem.py` 只支持 Windows**（在 macOS 会提示并退出码 2）。macOS 整号链接获取按下面「macOS 整号链接五条路」执行。启动脚本：Windows 用 `wxarch.cmd`，macOS 用 `./wxarch.sh` 或 `python3 -m wxarch`。
+
+**macOS 整号链接五条路**（默认只读，`--apply` 才写库）：
+- **A0 合集通道（免登录，最省事，不碰代理）**　给该号任意一篇文章，从文章页提取 `album_id`，调免登录的 `/mp/appmsgalbum?action=getalbum` 翻完所有合集。命令：`wxarch import-album "<文章链接>"`（默认只读，出 `album_links.json`）→ 核对后加 `--apply`。零前置条件、不用登录/凭证，但只覆盖作者整理进合集的文章（一个号可能多个合集，脚本会全部发现）。实测猪先生号：2 个合集共 180 篇，补出本地快照没有的 22 篇。
+- **A 微信读书通道（覆盖较全，不碰代理）**　复用本机已登录的 `weread-mp-fetcher`（微信读书网页版）拿全量清单，再把短链解析成长链。前置：Chrome 用专用 profile 开调试端口并在其中登录微信读书：`open -na "Google Chrome" --args --remote-debugging-port=9333 --user-data-dir="$HOME/.weread-mp-fetcher/chrome-profile"`。命令：`wxarch import-weread probe`（免费探测登录态）→ `wxarch import-weread fetch --pages N`（默认只读，出 `weread_links.json`）→ 核对后 `wxarch import-weread fetch --pages N --apply` 写库。抓取频率由 weread 工具自己的 config 闸门控制，本技能不绕过；账号在它的 `config.json` 里配置（可用 `WEREAD_TOOL_DIR` 指定工具目录）。局限：微信读书收录可能滞后/不全。
+- **B 真实微信凭证通道（覆盖最全，不碰代理）**　用真实微信打开该号一篇文章后导出的凭证（`mp.json`，含 `author_id`/`cookie`/`appmsg_token` 等），调 `/mp/author?action=get_articles`（`author_id` + `from_article_id` 游标）拉整号。命令：`wxarch import-macfull --cred <mp.json>`（默认只读，出 `macfull_links.json`）→ 核对后加 `--apply`。凭证过期（ret=-3）时需在微信里重新打开该号一篇文章更新凭证；`--delay` 控制翻页节流。凭证文件只读、不上传。cookie 为空时可用 uin/key/pass_ticket 自动换取。
+- **D 无界面采集 `mac-login`（macOS 无 GUI，需临时 PAC 白名单，已实测跑通）**　本地 HTTPS 代理 + 文章页注入脚本，自动读出微信页面里的临时凭证，然后拉全量。**代理安全**：macOS 没有按 App 的代理开关；本命令用 **PAC 域名白名单**——只有 `mp.weixin.qq.com` 导到本地代理，其他域名继续走你原来的代理（如 VPN）或直连，不覆盖全局 VPN；退出/异常自动还原原代理与自动代理配置。前置：`pip install mitmproxy`，首次需信任 mitmproxy 根证书（`wxarch cert --install`）。命令：`wxarch mac-login`（等待你打开一篇文章，默认 300s）→ 拉清单；加 `--apply --fetch-md` 自动入库并抓纯 MD。只读默认。
+- **C 用户提供清单（不碰代理）**　用户给 txt/JSON 链接清单，直接 `import`。兜底方案。
+
+五条路都只生成清单、默认不写库；`--apply` 才导入。之后统一走 `fetch --biz <biz> --md-only` 抓正文。
 
 **路径约定**　把当前技能所在目录记为 `<SKILL>`。以下命令在用户的归档项目目录执行，数据保存在该项目的 data/ 和 archive/ 里。也可用 WXARCH_HOME 单独指定。PowerShell 用 `<SKILL>/scripts/wxarch.ps1` 直接传递文章长链接，避免经命令提示符拆开地址，可用 WXARCH_PYTHON 指定解释器。
 
@@ -83,9 +92,12 @@ python -m wxarch probe "<任一篇文章链接>"
 - 用户只给了**公众号名**没有链接：请用户在电脑版微信里搜到该公众号 → 点进主页 → 随便点开一篇文章 → 复制链接发来。
 - 只抓这一篇：`python -m wxarch fetch-url "<链接>" --md-only` 即完成，跳过下面步骤。
 
-### Step 2：拿全量文章链接（核心：Windows 内存提取法）
+### Step 2：拿全量文章链接
 
-> macOS 用户跳过本步的内存提取（脚本会提示仅 Windows）：直接用 Step 3 的链接清单 `import`，或按上方「平台差异」试 `capture` 抓包路线。以下命令均为 Windows 场景。
+- **Windows**：用下方内存提取法（`harvest_stats_ui.py` + `harvest_mem.py`）。
+- **macOS**：跳过内存提取（脚本会提示仅 Windows），按上方「macOS 整号链接五条路」执行——免登录首选 `import-album`（合集通道），覆盖较全用 `import-weread` / `import-macfull`，无界面自动采集用 `mac-login`，兜底用用户清单 `import`。五条路都只生成清单，确认后加 `--apply` 写库。
+
+> 以下命令均为 Windows 场景。
 
 为什么不用抓包：新版公众号主页（微信 4.2+）的列表请求**不走系统代理**，`capture` 抓不到凭证（详见 `references/wechat4-notes.md`）。改用已实测可行的内存法：
 
@@ -209,3 +221,15 @@ archive/xxxx_MDYxMQ/
 10. **Word 导出** 需要 pandoc 或 `requirements-word.txt`。可指定 WXARCH_PANDOC。补做其他格式时使用独立项目目录，保留旧归档及状态，避免直接改写整号数据库记录。
 11. **阅读量口径** 保留 0、缺失、约数和下界的差别。严格大于 5000 可纳入 5001 和 10万+，5000+ 以及 1.2万 等待核对。无指标时报告未采集，不能断言没有高阅读文章。
 
+12. **图文/图片类页面（无 `#js_content`）**：正文在 `window.cgiDataNew.content_noencode`（JS 转义字符串）。解析器已支持把它解出来转 Markdown；这类页面不再被误判为「视频/分享类」跳过。
+13. **过期的 `chksm` 长链会返回「微信扫一扫可打开此内容」空壳页**（约 2.5MB 但 `id="js_content"` 为 0，既不是正文也不是验证页）：不要拿旧链接清单反复重试；改用接口新给的 `url`（`/mp/author` 返回的带新 chksm 链接）或 `/s/<token>` 短链。区分空壳/视频/图文：看 `id="js_content"` 与 `cgiDataNew.content_noencode` 是否为空。
+14. **`/mp/profile_ext?action=getmsg` 在微信 4.x 对部分号恒 `ret=-6`**：别再调它。用 `/mp/author?action=get_articles`（`author_id` + `from_article_id` 游标、`limit=30`、带 `Cookie`/`x-requested-with`/`Referer`）拿全量；每页 30 篇直到 `articles` 为空（实测 878 篇 31 页）。凭证来自文章页全局变量 `window.uin/key/pass_ticket/appmsg_token/author_id` 与 `document.cookie`。
+15. **`author_id` 不要取 `cgiDataNew.user_name`**：那是 `gh_xxx` 的 gh_id，不是作者 ID；真实 `author_id` 在 `window.author_id`（或 `cgiData.author_id`/`cgiDataNew.author_id`），形如 `ofMoI4...`。取错会全部失败。
+16. **`item_show_type` 为 8/10 不等于「视频没正文」**：这批是图文/图片类页面，正文在 `cgiDataNew.content_noencode`（不是 `#js_content`），解析器已兼容。只有 `content_noencode` 也为空、且页面含 `share_content_page`/`js_video` 才是真的无图文正文。
+17. **微信读书通道的短链可能是「参数错误」页**：`weread.mjs` 输出的 `/s/WR18...` 实测返回 32KB「参数错误」空壳（140/140 解析失败）；`import-weread` 可用但别当主路。优先 `import-macfull`（凭证来自文章页，878/878 实测）或 `import-album`（合集）。
+18. **macOS 系统代理是全局的（没有按 App 开关）**：不要用 `networksetup -setwebproxy` 手动切全局，会覆盖用户的 VPN（实测被某 App 改成 2133 覆盖 7897）。`mac-login` 用 PAC 域名白名单只把 `mp.weixin.qq.com` 导到本地代理，其余域名仍走用户原代理/DIRECT，退出/异常自动还原；`import-album`/`import-macfull`/`import-weread` 全程不碰代理。证书信任用 `security add-trusted-cert -r trustRoot -k login.keychain-db <der>`（不要加 `-d`，无需管理员密码）。
+
+19. **`mac-login` 需要「正常文字文章」才能采到 author_id**：图文/图片类（`content_noencode`、无 `#js_content`）的老文章页面没有 `author_id`（`ofMo...` 出现 0 次），采到的凭证会因缺 `author_id` 被拒（日志 `[凭证被拒] 缺少字段：author_id`）。请在公众号里点开一篇**有文字正文的正常文章**。`mac-login` 实测（2026-12-21）已跑通：PAC 拦截 → 注入 → 采到凭证（author_id 正确）→ 拉 877 篇/31 页。
+20. **微信会缓存文章页**：点开看过的文章不再联网，代理拦不到（日志无 `/s?...` 请求）。验证/采集时请点一篇**没点开过的**文章（在历史消息里翻一篇较早的）。`mac-login` 日志会打 `[请求]` 和 `[凭证被拒]`，据此可判断是没触发还是被拒。
+21. **mitmproxy 12.x 的 `Message.get_text()` 不接受 `strip` 参数**（旧版是 `strip`，新版是 `strict`）：用无参数 `get_text()` 两边兼容；否则注入会全部跳过。
+22. **`mac-login` 被强杀会残留 PAC**：已加 SIGTERM/SIGINT 自动还原；若被 SIGKILL，需重新运行或手动还原（`macproxy.restore()`）。诊断探针写到 `data/mp_cred_probe.json`。
